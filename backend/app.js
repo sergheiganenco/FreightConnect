@@ -9,7 +9,6 @@ const fs = require('fs');
 const http = require('http');
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
-const axios = require('axios');
 const PDFDocument = require('pdfkit');
 const helmet = require('helmet');
 
@@ -359,29 +358,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {});
-});
-
-// Route Proxy for fetching external routes
-app.get('/api/get-route', auth, async (req, res) => {
-  try {
-    const { start, end } = req.query;
-    if (!start || !end) return res.status(400).json({ error: 'Missing start or end location' });
-
-    if (!process.env.ORS_API_KEY) {
-      return res.status(503).json({
-        error: 'Route service not configured (ORS_API_KEY missing)',
-        fallback: true,
-        message: 'Route visualization unavailable. Load details and acceptance still work.',
-      });
-    }
-
-    const url = `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${process.env.ORS_API_KEY}&start=${start}&end=${end}`;
-    const response = await axios.get(url);
-
-    res.json(response.data);
-  } catch (error) {
-    res.status(500).json({ error: error.response?.data || 'Failed to fetch route' });
-  }
 });
 
 // Route for Carrier Analytics

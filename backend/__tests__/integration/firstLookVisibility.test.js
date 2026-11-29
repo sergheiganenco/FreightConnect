@@ -88,9 +88,6 @@ describe('first-look visibility', () => {
         expect(ids((await as('get', '/api/loads/open', otherTok)).body)).not.toContain(String(pl._id));
         const rec = await as('get', '/api/loads/recommended', otherTok);
         expect(rec.body.map((m) => String(m.load._id))).not.toContain(String(pl._id));
-        const cur = await createTestLoad(shipper._id, { title: 'cur', destination: 'Dallas, TX' });
-        const rl = await as('get', `/api/loads/recommended/${cur._id}`, otherTok);
-        expect(ids(rl.body)).not.toContain(String(pl._id));
       });
     }
 

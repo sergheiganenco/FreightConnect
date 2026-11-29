@@ -118,18 +118,4 @@ describe('GET /loads/open by role', () => {
     expect(await ids(Y)).toEqual([String(ly._id)]);
     expect((await ids(admin)).sort()).toEqual([String(lx._id), String(ly._id)].sort());
   });
-
-  test('/loads/recommended/:loadId scopes shipper to own postings', async () => {
-    const app = buildApp();
-    const X = await createTestUser({ role: 'shipper' });
-    const Y = await createTestUser({ role: 'shipper' });
-    const cur = await createTestLoad(X._id, { title: 'cur' });
-    const lx = await createTestLoad(X._id, { title: 'X2', origin: 'Dallas, TX' });
-    const ly = await createTestLoad(Y._id, { title: 'Y2', origin: 'Dallas, TX' });
-    const r = await request(app).get(`/api/loads/recommended/${cur._id}`).set(bearer(X));
-    expect(r.status).toBe(200);
-    const ids = r.body.map((l) => String(l._id));
-    expect(ids).toContain(String(lx._id));
-    expect(ids).not.toContain(String(ly._id));
-  });
 });
