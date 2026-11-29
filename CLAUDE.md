@@ -14,8 +14,7 @@ FreightConnect is a freight marketplace platform that eliminates brokers by conn
 FreightConnect/
 ├── backend/
 │   ├── app.js                    # Express server, Socket.IO, route mounting
-│   ├── controllers/              # documentController.js
-│   ├── models/                   # Mongoose schemas: User, Load, Truck, Company, Invoice, AdminActivity
+│   ├── models/                   # Mongoose schemas: User, Load, Company, Invoice, Payment, Bid, Claim, ...
 │   ├── routes/
 │   │   ├── userRoutes.js         # /api/users
 │   │   ├── loadRoutes.js         # /api/loads (factory fn, receives io)
@@ -36,14 +35,12 @@ FreightConnect/
 ├── frontend/
 │   ├── src/
 │   │   ├── App.js               # Route definitions
-│   │   ├── config/
-│   │   │   └── branding.js      # App branding constants
-│   │   ├── components/          # Shared components: Navbar, Footer, LogisticsAssistant,
-│   │   │                        # LoadDetailsModal, MapComponent, Notifications, PrivateRoute, etc.
+│   │   ├── components/          # Shared components: Navbar, FooterFull, LogisticsAssistant,
+│   │   │                        # LoadDetailsModal, Notifications, PrivateRoute, etc.
 │   │   ├── features/
 │   │   │   ├── carrierDashboard/
 │   │   │   │   ├── hooks/       # useCarrierLoads.js
-│   │   │   │   └── sections/    # CarrierLoadBoardSection, DocumentsSection, AssistantSection
+│   │   │   │   └── sections/    # CarrierLoadBoardSection, DocumentsSection
 │   │   │   │       ├── components/  # LoadCard, LoadGrid, FilterDrawer, SideNav, StatusChip, SkeletonLoadCard
 │   │   │   │       └── context/     # DashboardContext.js
 │   │   │   ├── shipperDashboard/
@@ -51,15 +48,13 @@ FreightConnect/
 │   │   │   │   └── sections/    # ShipperLoadBoardSection
 │   │   │   │       └── components/  # LoadCard, LoadGrid, SideNav, StatusChip, SkeletonLoadCard
 │   │   │   ├── adminDashboard/
-│   │   │   │   └── section/     # OverviewSection, LoadsSection, UsersSection
-│   │   │   │       └── components/  # SideNav
-│   │   │   ├── analytics/       # AnalyticsSummarySection, AnalyticsChartSection
-│   │   │   └── shared/          # KPICard, AnalyticsCharts, AnalyticsActivityTable,
-│   │   │                        # DocumentCard, DocumentGrid, DocumentRow
+│   │   │   │   └── section/components/  # SideNav
+│   │   │   └── shared/          # Panels and dialogs used by more than one role: ClaimsBoard,
+│   │   │                        # DocumentRow, NotificationBell, PickupWindowPanel, TeamManager, ...
 │   │   ├── pages/
 │   │   │   ├── carrier/         # CarrierDashboard, CarrierMyLoads, CarrierFleet,
 │   │   │   │                    # CarrierLiveMap, CarrierDocuments, CarrierAnalytics, CarrierProfile
-│   │   │   ├── shipper/         # ShipperDashboard, ShipperLoads, ShipperPostLoad,
+│   │   │   ├── shipper/         # ShipperDashboard, ShipperPostLoad,
 │   │   │   │                    # ShipperDocuments, ShipperAnalytics, ShipperProfile
 │   │   │   ├── admin/           # AdminDashboard, AdminOverview, AdminLoads,
 │   │   │   │                    # AdminUsers, AdminCompanies, AdminProfile
@@ -98,7 +93,7 @@ All dashboards use nested React Router outlets:
 - All dates use ISO format
 - Load statuses: `open`, `accepted`, `in-transit`, `delivered`, `cancelled`, `disputed`
 - Role-based pages live under `pages/carrier/`, `pages/shipper/`, `pages/admin/` (not flat `pages/`)
-- Shared analytics UI primitives live in `features/shared/` and `features/analytics/`
+- UI used by more than one role lives in `features/shared/`
 
 ## Environment Variables (Required)
 ```
@@ -134,18 +129,11 @@ cd mobile && npm install && npx expo start # Starts Metro bundler, scan QR with 
 # For Android emulator: API_URL uses 10.0.2.2 (default)
 ```
 
-## Implementation Master Plan
-The full implementation guide is split into two files at the repo root:
-- `IMPLEMENTATION_GUIDE.md` — Phases 0–10 (security, chat, trust, matching, pricing, payments, documents, exceptions, notifications, carrier network, analytics)
-- `IMPLEMENTATION_GUIDE_PART2.md` — Phases 11–20 (contracts, appointments, trip planning, ELD, tax, reefer, factoring, EDI, multi-stop, production readiness) + Developer Onboarding Checklist
-
-Follow phases in order. Each phase builds on the previous one. Each phase ends with a verification checklist — do not proceed until all items pass.
-
-**For new developers:** Start with the Developer Onboarding Checklist at the bottom of IMPLEMENTATION_GUIDE_PART2.md.
-
-**For live testing:** See `TESTING_PACKAGE.md` for deployment options, seed data script, test accounts, and structured test scenarios.
-
-**For mobile:** See `MOBILE_STRATEGY.md` for PWA enhancement (immediate) and React Native carrier app (post-validation).
+## Guides at the repo root
+- `DEPLOY_PILOT.md`, `PILOT_HOSTING.md`, `PRODUCTION_RUNBOOK.md` — deploying and running the live site
+- `PILOT_GUIDE.md`, `TESTING_CHECKLIST.md` — test accounts and what to check by hand
+- `STRIPE_GO_LIVE.md` — turning payments on
+- `TRACKING_FREE_IOS.md` — phone GPS tracking
 
 ## Critical Rules for Claude Code
 1. **NEVER commit .env files** — they are in .gitignore
@@ -162,4 +150,4 @@ Follow phases in order. Each phase builds on the previous one. Each phase ends w
 12. **All new models need proper indexes** — add MongoDB indexes for fields used in queries
 13. **Never import entire libraries** — use tree-shaking imports (e.g., `import { Box } from '@mui/material'` not `import * as MUI`)
 14. **New pages go in the correct role subfolder** — `pages/carrier/`, `pages/shipper/`, or `pages/admin/`; never add new pages to the flat `pages/` root unless they are public/marketing pages
-15. **Shared UI components used by multiple roles** belong in `features/shared/`; analytics sub-components belong in `features/analytics/`
+15. **Shared UI components used by multiple roles** belong in `features/shared/`

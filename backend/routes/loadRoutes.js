@@ -1483,17 +1483,6 @@ router.put('/:id/delivery-window', auth, isoWindowDate('start'), isoWindowDate('
   }
 });
 
-// PUT /api/loads/:id/assign-to-truck — DEPRECATED.
-// This route set an invalid "assigned" status (always 500'd) and skipped the booking
-// gate. Truck assignment now goes through the gated PUT /api/users/fleet/:truckId/assign-load.
-router.put("/:id/assign-to-truck", auth, async (req, res) => {
-  return res.status(410).json({
-    error: 'Deprecated. Use PUT /api/users/fleet/:truckId/assign-load to assign a load to a truck.',
-  });
-});
-
-
-
 // ── Multi-Stop Endpoints ────────────────────────────────────────────────────
 
 // GET /api/loads/:id/stops

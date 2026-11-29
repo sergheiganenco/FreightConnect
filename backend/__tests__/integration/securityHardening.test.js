@@ -16,7 +16,6 @@ const PreferredCarrier = require('../../models/PreferredCarrier');
 const Partnership = require('../../models/Partnership');
 const EDIDocument = require('../../models/EDIDocument');
 const { transitionLoadStatus } = require('../../services/loadStateMachine');
-const { atomicAcceptLoad } = require('../../services/atomicOperations');
 const { syncDetentionCharge } = require('../../services/detentionBillingService');
 const { recalculateDwellEvent } = require('../../services/detentionService');
 const { settleAccessorialCharge } = require('../../routes/paymentRoutes');
@@ -80,17 +79,14 @@ describe('counterparty allowlist on load responses', () => {
     carrier = await richUser({ role: 'carrier', companyName: 'Carry Co' });
   });
 
-  test('transitionLoadStatus and atomicAcceptLoad echo only allowlisted party keys (both sides)', async () => {
-    const open = await createTestLoad(shipper._id);
-    const acc = await atomicAcceptLoad(open._id, carrier._id);
-    expect(acc.success).toBe(true);
-    for (const side of [acc.load.postedBy, acc.load.acceptedBy]) expectOnlyPartyKeys(side);
-    expect(acc.load.acceptedBy.companyName).toBe('Carry Co');
-    expect(acc.load.postedBy.trustScore.score).toBe(77);
+  test('transitionLoadStatus echoes only allowlisted party keys (both sides)', async () => {
+    const load = await createTestLoad(shipper._id, { status: 'accepted', acceptedBy: carrier._id });
 
-    const t = await transitionLoadStatus(open._id, 'accepted', 'in-transit');
+    const t = await transitionLoadStatus(load._id, 'accepted', 'in-transit');
     expect(t.success).toBe(true);
     for (const side of [t.load.postedBy, t.load.acceptedBy]) expectOnlyPartyKeys(side);
+    expect(t.load.acceptedBy.companyName).toBe('Carry Co');
+    expect(t.load.postedBy.trustScore.score).toBe(77);
     expect(JSON.stringify(t.load)).not.toMatch(/Secret Driver|cus_secret|ExponentPushToken|10\.9\.8\.7|555-0|@example\.com/);
   });
 
