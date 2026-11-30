@@ -179,9 +179,9 @@ describe('Integration — Hazmat Eligibility', () => {
 describe('linking a roster driver to a driver login', () => {
   const jwt = require('jsonwebtoken');
   const User = require('../../models/User');
-  test('a manager links and unlinks; a login can back only one roster driver; another company\'s login is refused', async () => {
+  test('a manager links and unlinks; linking a login elsewhere moves it; another company\'s login is refused', async () => {
     const app = buildApp();
-    const owner = await createTestUser({ role: 'carrier', drivers: [{ driverId: 'A', name: 'Ann' }, { driverId: 'B', name: 'Bob' }] });
+    const owner = await createTestUser({ role: 'carrier', drivers: [{ driverId: 'A', name: 'Ann', phone: '555-0100' }, { driverId: 'B', name: 'Bob' }, { driverId: 'P', name: 'Ann Smith' }] });
     const login = await createTestUser({ role: 'carrier', name: 'Ann Smith', parentAccountId: owner._id, companyRole: 'driver', mustChangePassword: false });
     const outsider = await createTestUser({ role: 'carrier', companyRole: 'driver', parentAccountId: (await createTestUser({ role: 'carrier' }))._id });
     const tok = { Authorization: `Bearer ${generateToken(owner)}` };
@@ -194,9 +194,19 @@ describe('linking a roster driver to a driver login', () => {
     expect((await put('A', { loginUserId: String(login._id) })).status).toBe(200);
     list = await request(app).get('/api/drivers/logins').set(tok);
     expect(list.body.data[0].linkedDriverName).toBe('Ann');
-    expect((await put('B', { loginUserId: String(login._id) })).status).toBe(409);
     expect((await put('B', { loginUserId: String(outsider._id) })).status).toBe(400);
     expect((await put('B', { loginUserId: 'nope' })).status).toBe(400);
+
+    // Moving the login to Bob takes it off Ann. Ann has details filled in, so her entry stays.
+    expect((await put('B', { loginUserId: String(login._id) })).status).toBe(200);
+    let roster = (await User.findById(owner._id)).drivers;
+    expect(roster.filter((d) => d.loginUserId)).toHaveLength(1);
+    expect(roster.find((d) => d.driverId === 'A').loginUserId).toBeNull();
+    // Moving it off a placeholder (nothing filled in, on no load) removes the placeholder: nobody is listed twice.
+    expect((await put('P', { loginUserId: String(login._id) })).status).toBe(200);
+    expect((await put('A', { loginUserId: String(login._id) })).status).toBe(200);
+    roster = (await User.findById(owner._id)).drivers;
+    expect(roster.map((d) => d.driverId)).toEqual(['A']); // Bob and P were bare placeholders
 
     // A driver login cannot see or change the links.
     const dTok = { Authorization: `Bearer ${jwt.sign({ userId: String(login._id), role: 'carrier', companyRole: 'driver', companyOwnerId: String(owner._id) }, process.env.JWT_SECRET)}` };

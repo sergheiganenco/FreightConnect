@@ -5,6 +5,8 @@ const auth = require('../middlewares/authMiddleware');
 const validate = require('../middlewares/validate');
 const { managerOnly } = require('../middlewares/companyRoles');
 const User = require('../models/User');
+const Load = require('../models/Load');
+const Settlement = require('../models/Settlement');
 const { encrypt, maskField } = require('../utils/fieldCrypto');
 const { bulkImport } = require('../utils/bulkImport');
 
@@ -46,6 +48,16 @@ function generateDriverId(existingDrivers = []) {
     id = 'drv_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   } while (existing.has(id));
   return id;
+}
+
+// A roster entry nobody filled in and nothing refers to: safe to remove when its login moves to another entry.
+async function isPlaceholder(companyId, d) {
+  if (d.phone || d.licenseNumber || d.licenseExpiry || d.medicalCardExpiry || d.assignedTruckId) return false;
+  const [onLoad, onSettlement] = await Promise.all([
+    Load.exists({ acceptedBy: companyId, assignedDriverId: d.driverId }),
+    Settlement.exists({ companyOwnerId: companyId, driverId: d.driverId }),
+  ]);
+  return !onLoad && !onSettlement;
 }
 
 // ── GET /  — list my drivers ────────────────────────────────────────────────
@@ -281,8 +293,14 @@ router.put('/:driverId', auth, managerOnly, async (req, res) => {
         if (!require('mongoose').isValidObjectId(id)) return res.status(400).json({ error: 'Invalid login' });
         const ok = await User.exists({ _id: id, parentAccountId: user._id, companyRole: 'driver', active: { $ne: false } });
         if (!ok) return res.status(400).json({ error: 'That login is not an active driver login in your company.' });
-        const taken = user.drivers.find((d) => d.driverId !== driver.driverId && d.loginUserId && String(d.loginUserId) === String(id));
-        if (taken) return res.status(409).json({ error: `That login is already linked to ${taken.name}. Unlink it there first.` });
+        // One login, one roster driver: linking it here moves it from whichever entry held it. An entry that was
+        // only ever a placeholder for that login (made when the login was created) is removed, so the person
+        // is not on the roster twice.
+        const previous = user.drivers.find((d) => d.driverId !== driver.driverId && d.loginUserId && String(d.loginUserId) === String(id));
+        if (previous) {
+          previous.loginUserId = null;
+          if (await isPlaceholder(user._id, previous)) user.drivers.pull(previous._id);
+        }
         driver.loginUserId = id;
       }
     }

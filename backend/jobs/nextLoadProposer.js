@@ -8,6 +8,9 @@
  * "Close" is within NEAR_MILES of the destination by a recent location, or, with no recent
  * location, within NEAR_MS of the end of the delivery window. A load is proposed for once, and
  * again only when the best option has changed.
+ *
+ * The planner works per truck. A load running without a truck assigned cannot be planned from, so the
+ * office is told once to assign one.
  */
 const cron = require('node-cron');
 const Load = require('../models/Load');
@@ -36,11 +39,27 @@ function nearDelivery(load, now) {
 const money = (cents) => `$${Math.round((cents || 0) / 100).toLocaleString('en-US')}`;
 const describe = (leg, withRate) => `"${leg.load.title}" ${leg.load.origin} to ${leg.load.destination}${withRate ? `, ${money(leg.rateCents)}` : ''}`;
 
+async function officeOf(companyId) {
+  const dispatchers = await User.find({ parentAccountId: companyId, companyRole: 'dispatcher', active: { $ne: false } }).select('_id').lean();
+  return [companyId, ...dispatchers.map((d) => String(d._id))];
+}
+
+async function askForTruck(load, companyId) {
+  for (const id of await officeOf(companyId)) {
+    notifyUserSafe(id, {
+      type: 'autopilot:no_truck',
+      title: 'Assign a truck to get next-load suggestions',
+      body: `"${load.title}" is close to delivery but has no truck assigned, so no next load can be suggested for it.`,
+      link: '/dashboard/carrier/dispatch',
+      metadata: { loadId: load._id },
+    });
+  }
+}
+
 async function runNextLoadProposals(now = new Date()) {
   const stats = { near: 0, proposed: 0, errors: 0 };
   const loads = await Load.find({
     status: 'in-transit',
-    assignedTruckId: { $ne: null },
     $or: [{ 'nextLoadProposal.at': null }, { 'nextLoadProposal.at': { $lte: new Date(now.getTime() - RETRY_MS) } }],
   }).select('title acceptedBy assignedTruckId carrierLocation destinationLat destinationLng deliveryTimeWindow nextLoadProposal')
     .limit(200).lean(); // ponytail: 200 trucks near delivery per pass; page through when the fleet count gets there
@@ -49,6 +68,11 @@ async function runNextLoadProposals(now = new Date()) {
     if (!nearDelivery(load, now)) continue;
     stats.near++;
     const companyId = String(load.acceptedBy);
+    if (!load.assignedTruckId) {
+      if (!(load.nextLoadProposal && load.nextLoadProposal.at)) await askForTruck(load, companyId); // once per load
+      await Load.updateOne({ _id: load._id }, { $set: { nextLoadProposal: { at: now, loadIds: [] } } });
+      continue;
+    }
     let ids = [];
     try {
       const plan = await planForTruck({
@@ -68,8 +92,7 @@ async function runNextLoadProposals(now = new Date()) {
           metadata: { loadId: load._id, truckId: load.assignedTruckId, nextLoadIds: ids },
         });
         const owner = await User.findById(companyId).select('fleet drivers').lean();
-        const dispatchers = await User.find({ parentAccountId: companyId, companyRole: 'dispatcher', active: { $ne: false } }).select('_id').lean();
-        const office = [companyId, ...dispatchers.map((d) => String(d._id))];
+        const office = await officeOf(companyId);
         for (const id of office) note(id, false);
         const truck = owner && (owner.fleet || []).find((t) => t.truckId === load.assignedTruckId);
         const driver = truck ? driverForTruck(owner, truck) : null;

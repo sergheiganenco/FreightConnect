@@ -96,3 +96,14 @@ test('a driver asks the office to book a plan; only a plan the planner offers ca
   const stranger = await createTestUser({ role: 'carrier' });
   expect((await ask({ Authorization: `Bearer ${generateToken(stranger)}` }, [String(next._id)])).status).toBe(404); // not their truck
 });
+
+test('a load running without a truck: the office is told once to assign one; no plan is made', async () => {
+  const { owner, hauling } = await setup({ lat: 41.6, lng: -87.9 });
+  await Load.updateOne({ _id: hauling._id }, { $set: { assignedTruckId: null } });
+
+  expect((await runNextLoadProposals()).proposed).toBe(0);
+  await runNextLoadProposals(new Date(Date.now() + HOUR)); // a later pass does not repeat the notice
+  const notes = await Notification.find({ userId: owner._id });
+  expect(notes.map((n) => n.type)).toEqual(['autopilot:no_truck']);
+  expect(notes[0].body).toMatch(/Stl-Chi/);
+});

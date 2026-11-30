@@ -510,9 +510,8 @@ export default function CarrierDrivers() {
                 <Select labelId="signs-in-as-label" value={form.loginUserId || ''} label="Signs in as" onChange={(e) => setField('loginUserId', e.target.value)}>
                   <MenuItem value=""><em>No login linked</em></MenuItem>
                   {logins.map((l) => (
-                    <MenuItem key={l._id} value={String(l._id)}
-                      disabled={!!l.linkedDriverId && l.linkedDriverId !== editing}>
-                      {l.name} ({l.email}){l.linkedDriverId && l.linkedDriverId !== editing ? ` - linked to ${l.linkedDriverName}` : ''}
+                    <MenuItem key={l._id} value={String(l._id)}>
+                      {l.name} ({l.email}){l.linkedDriverId && l.linkedDriverId !== editing ? ` - now on ${l.linkedDriverName}, moves here` : ''}
                     </MenuItem>
                   ))}
                 </Select>
