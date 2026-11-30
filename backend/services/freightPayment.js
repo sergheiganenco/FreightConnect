@@ -228,9 +228,10 @@ async function renewHold(paymentId, stripeClient) {
     // Stripe refuses to cancel a hold that was charged while this ran. The charge stands on the old
     // hold, so the new one must go and the records point back at the old one.
     console.warn(`[freightPayment] old hold ${oldId} could not be released, keeping it:`, e.message);
-    await stripe.paymentIntents.cancel(fresh.id).catch((err) => console.error(`[freightPayment] stray hold ${fresh.id} needs cancelling in Stripe:`, err.message));
-    await Payment.updateOne({ _id: payment._id, stripePaymentIntentId: fresh.id }, { $set: { stripePaymentIntentId: oldId } });
+    // Records first: they must never point at a hold that is about to be cancelled.
+    await Payment.updateOne({ _id: payment._id, stripePaymentIntentId: fresh.id }, { $set: { stripePaymentIntentId: oldId, stripeChargeId: payment.stripeChargeId || null } });
     await Load.updateOne({ _id: payment.loadId, escrowPaymentIntentId: fresh.id }, { $set: { escrowPaymentIntentId: oldId } });
+    await stripe.paymentIntents.cancel(fresh.id).catch((err) => console.error(`[freightPayment] stray hold ${fresh.id} needs cancelling in Stripe:`, err.message));
     return { ok: false, code: 'not_held' };
   }
   return { ok: true, paymentIntentId: fresh.id };
