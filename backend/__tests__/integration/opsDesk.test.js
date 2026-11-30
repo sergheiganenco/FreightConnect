@@ -96,3 +96,20 @@ test('the desk is admin-only, changes no claim or account, and scores its propos
   expect(acc['claim.clean_receipt_no_evidence']).toMatchObject({ decided: 1, agreed: 0 });
   expect(await Load.countDocuments({ status: 'delivered' })).toBe(2);
 });
+
+test('an approved fee the shipper has not paid is listed only while payments are on; one waiting for confirmation is not listed twice', async () => {
+  const { mkLoad } = await scene();
+  const fee = (o) => ({ type: 'detention', amountCents: 7500, status: 'approved', approvedAt: new Date(), ...o });
+  await mkLoad({ accessorialCharges: [
+    fee({}),
+    fee({ shipperPaymentStatus: 'failed' }),
+    fee({ shipperPaymentStatus: 'collected' }),
+    fee({ source: 'system_detention', locationVerified: false }),
+  ] });
+  const titles = async (env) => (await desk.collectCases({ env })).map((c) => c.title).filter((t) => /fee|charge/i.test(t));
+  expect((await titles({})).sort()).toEqual(['Collected fee not paid to the carrier: detention, $75.00', 'Waiting-time charge to confirm: $75.00']);
+  const on = await desk.collectCases({ env: { STRIPE_SECRET_KEY: 'sk_test_x' } });
+  const waiting = on.filter((c) => /not collected from the shipper/.test(c.title));
+  expect(waiting).toHaveLength(2);
+  expect(waiting.map((c) => c.proposal.reason).join(' ')).toMatch(/switched off.*card refused/);
+});

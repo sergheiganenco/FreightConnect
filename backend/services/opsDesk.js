@@ -28,6 +28,15 @@ const propose = (action, rule, reason) => ({ action, rule, reason });
 const review = (reason) => ({ action: 'review', rule: null, reason });
 // A waiting-time charge the shipper approved whose arrival or departure was entered by hand: held until an admin confirms it.
 const unverifiedFee = (c) => c.source === 'system_detention' && c.status === 'approved' && c.locationVerified !== true && !c.adminConfirmedAt;
+// Approved and payable, but the shipper's money has not come in. Only possible with payments on:
+// with payments off an approved fee is recorded as paid straight away.
+const uncollectedFee = (c) => c.status === 'approved' && c.shipperPaymentStatus !== 'collected' && !unverifiedFee(c);
+function uncollectedFeeReason(c, env) {
+  if (c.shipperPaymentStatus === 'requires_action') return "The shipper's bank asked for an extra confirmation and the shipper has not finished it.";
+  if (c.shipperPaymentStatus === 'failed') return "The shipper's card refused the charge.";
+  if (env.ENABLE_ACCESSORIAL_COLLECTION !== 'true') return 'Collecting extra charges by card is switched off (ENABLE_ACCESSORIAL_COLLECTION), so this has to be collected from the shipper by hand.';
+  return 'The shipper has no saved card, or has not agreed to card charges for extras, so this has to be collected by hand.';
+}
 
 const RULE_LABELS = {
   'claim.receiver_noted_problem': 'Claim: approve when the receiver recorded the problem at delivery',
@@ -97,7 +106,7 @@ async function autoResolve() {
 // ── Step 2: the queue ────────────────────────────────────────────────────────
 async function collectCases({ adminId, env = process.env } = {}) {
   const open = { $in: ['open', 'investigating'] };
-  const [claims, exceptions, reviews, frauds, carriers, shippers, contacts, stuckPayouts, unpaidFees, heldPayments, disputes, heldFees] = await Promise.all([
+  const [claims, exceptions, reviews, frauds, carriers, shippers, contacts, stuckPayouts, unpaidFees, heldPayments, disputes, heldFees, waitingFees] = await Promise.all([
     Claim.find({ status: open }).sort({ createdAt: 1 }).limit(200).lean(),
     Exception.find({ status: open }).sort({ createdAt: 1 }).limit(200).lean(),
     ReviewQueue.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(200).populate('subjectUser', 'companyName name').lean(),
@@ -115,6 +124,9 @@ async function collectCases({ adminId, env = process.env } = {}) {
     Load.find({ status: 'disputed' }).select('title disputeType disputeReason disputeClaimCents disputeFiledAt').sort({ disputeFiledAt: 1 }).limit(200).lean(),
     Load.find({ accessorialCharges: { $elemMatch: { source: 'system_detention', status: 'approved', locationVerified: { $ne: true }, adminConfirmedAt: null } } })
       .select('title accessorialCharges').limit(100).lean(),
+    env.STRIPE_SECRET_KEY
+      ? Load.find({ accessorialCharges: { $elemMatch: { status: 'approved', shipperPaymentStatus: { $ne: 'collected' } } } }).select('title accessorialCharges').limit(100).lean()
+      : [],
   ]);
   const chargeableStatus = heldPayments.length
     ? new Map((await Load.find({ _id: { $in: heldPayments.map((p) => p.loadId) }, status: { $in: ['delivered', 'resolved'] } }).select('status').lean()).map((l) => [String(l._id), l.status]))
@@ -144,6 +156,11 @@ async function collectCases({ adminId, env = process.env } = {}) {
       title: `Waiting-time charge to confirm: ${money(c.amountCents)}`, detail: l.title,
       severity: 'medium', ageHours: age(c.approvedAt), link: null,
       proposal: review('The shipper approved this charge, but the arrival or departure time was entered by hand, not recorded by GPS. Confirming it collects the charge and pays the carrier.'),
+    }))),
+    ...waitingFees.flatMap((l) => l.accessorialCharges.filter(uncollectedFee).map((c) => ({
+      kind: 'payout', id: c._id, title: `Approved fee not collected from the shipper: ${c.type}, ${money(c.amountCents)}`, detail: l.title,
+      severity: 'high', ageHours: age(c.approvedAt), link: '/dashboard/admin/ledger',
+      proposal: review(`${uncollectedFeeReason(c, env)} The carrier is not paid until the shipper's money is in.`),
     }))),
     ...unpaidFees.flatMap((l) => l.accessorialCharges.filter((c) => c.status === 'approved' && c.shipperPaymentStatus === 'collected').map((c) => ({
       kind: 'payout', id: c._id, title: `Collected fee not paid to the carrier: ${c.type}, ${money(c.amountCents)}`, detail: l.title,
