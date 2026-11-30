@@ -12,13 +12,19 @@ import PODUploadScreen from '../screens/PODUploadScreen';
 import ChatScreen from '../screens/ChatScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import ConsentScreen from '../screens/ConsentScreen';
+import DriverMenuScreen from '../screens/DriverMenuScreen';
+import InspectionsScreen from '../screens/InspectionsScreen';
+import WalletScreen from '../screens/WalletScreen';
+import HoursScreen from '../screens/HoursScreen';
+import NextLoadsScreen from '../screens/NextLoadsScreen';
 
 const Tab = createBottomTabNavigator();
 const LoadStack = createNativeStackNavigator();
+const DriverStack = createNativeStackNavigator();
 
 // Minimal icon component (avoids installing vector icons)
 function TabIcon({ label, focused }) {
-  const icons = { Loads: '📦', Chat: '💬', Profile: '👤' };
+  const icons = { Loads: '📦', Driver: '🚛', Chat: '💬', Profile: '👤' };
   return (
     <Text style={{ fontSize: focused ? 22 : 20, opacity: focused ? 1 : 0.5 }}>
       {icons[label] || '●'}
@@ -65,6 +71,25 @@ function LoadStackNavigator() {
   );
 }
 
+// Stack for the Driver menu → Inspections / Wallet / Hours / Next loads
+function DriverStackNavigator() {
+  return (
+    <DriverStack.Navigator
+      screenOptions={{
+        headerStyle: { backgroundColor: COLORS.bgCard },
+        headerTintColor: '#fff',
+        headerTitleStyle: { fontWeight: '700' },
+      }}
+    >
+      <DriverStack.Screen name="DriverMenu" component={DriverMenuScreen} options={{ title: 'Driver' }} />
+      <DriverStack.Screen name="Inspections" component={InspectionsScreen} />
+      <DriverStack.Screen name="Wallet" component={WalletScreen} />
+      <DriverStack.Screen name="Hours" component={HoursScreen} />
+      <DriverStack.Screen name="NextLoads" component={NextLoadsScreen} options={{ title: 'Next loads' }} />
+    </DriverStack.Navigator>
+  );
+}
+
 export default function AppNavigator() {
   const insets = useSafeAreaInsets();
   return (
@@ -89,6 +114,11 @@ export default function AppNavigator() {
       <Tab.Screen
         name="Loads"
         component={LoadStackNavigator}
+        options={{ headerShown: false }}
+      />
+      <Tab.Screen
+        name="Driver"
+        component={DriverStackNavigator}
         options={{ headerShown: false }}
       />
       <Tab.Screen

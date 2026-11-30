@@ -9,6 +9,9 @@ import api from '../services/api';
 import { startBackgroundTracking, stopBackgroundTracking, isTracking } from '../services/tracking';
 import { COLORS } from '../constants/config';
 import { useAuth } from '../context/AuthContext';
+import ActionButton from '../components/ActionButton';
+import DetentionClock from '../components/DetentionClock';
+import ReportIssue from '../components/ReportIssue';
 
 const STATUS_COLORS = {
   open: COLORS.info,
@@ -322,6 +325,8 @@ export default function LoadDetailScreen({ route, navigation }) {
         </View>
       )}
 
+      {booked && <DetentionClock load={load} />}
+
       {/* Pickup risk — shown only when the server predicts a missed pickup and the driver has not answered */}
       {load.status === 'accepted' && ['at_risk', 'late_certain'].includes(load.pickupRisk?.level) && !load.pickupRisk?.carrierConfirmation?.status && (
         <View style={styles.card}>
@@ -416,6 +421,8 @@ export default function LoadDetailScreen({ route, navigation }) {
             disabled={actionLoading}
           />
         )}
+
+        {booked && <ReportIssue loadId={load._id} />}
       </View>
     </ScrollView>
   );
@@ -427,18 +434,6 @@ function Row({ label, value }) {
       <Text style={styles.rowLabel}>{label}</Text>
       <Text style={styles.rowValue}>{value}</Text>
     </View>
-  );
-}
-
-function ActionButton({ label, color, onPress, disabled }) {
-  return (
-    <TouchableOpacity
-      style={[styles.actionBtn, { backgroundColor: color }, disabled && { opacity: 0.5 }]}
-      onPress={onPress}
-      disabled={disabled}
-    >
-      <Text style={styles.actionBtnText}>{label}</Text>
-    </TouchableOpacity>
   );
 }
 
@@ -480,6 +475,4 @@ const styles = StyleSheet.create({
   },
   mapBtnText: { color: '#00C7B7', fontSize: 15, fontWeight: '700' },
   actions: { marginTop: 8 },
-  actionBtn: { borderRadius: 10, paddingVertical: 14, minHeight: 48, justifyContent: 'center', alignItems: 'center', marginBottom: 10 },
-  actionBtnText: { color: '#000', fontSize: 15, fontWeight: '700' },
 });
