@@ -31,7 +31,8 @@ const PaymentSchema = new mongoose.Schema({
 
   // Stripe IDs
   stripePaymentIntentId: { type: String, index: true },
-  stripeClientSecret:    String,   // returned to frontend for card element
+  // Lets the shipper's browser confirm the hold. Hidden from queries so it never reaches the carrier.
+  stripeClientSecret:    { type: String, select: false },
   stripeTransferId:      String,   // payout to carrier after delivery
   stripeChargeId:        String,
 

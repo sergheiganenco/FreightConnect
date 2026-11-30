@@ -142,6 +142,15 @@ describe('Dispute lifecycle', () => {
     expect(await waiting()).toEqual([]);
   });
 
+  test('a bad claim amount is refused; an unknown dispute type is filed as general', async () => {
+    const { shipper, loadId } = await loadInTransit();
+    const file = (body) => request(app).put(`/api/loads/${loadId}/dispute`).set('Authorization', `Bearer ${generateToken(shipper)}`).send(body);
+    for (const claimAmountCents of [-5, 10.5, '100', 1e12]) expectStatus(await file({ reason: 'x', claimAmountCents }), 400);
+    expectStatus(await file({ reason: 'x', type: 'constructor' }), 200);
+    expect((await Load.findById(loadId)).disputeType).toBe('general');
+    expect(await Exception.countDocuments({ loadId, title: 'Dispute: general' })).toBe(1);
+  });
+
   test('a non-party cannot file a dispute (403)', async () => {
     const { loadId } = await loadInTransit();
     const stranger = await createTestUser({ role: 'shipper' });

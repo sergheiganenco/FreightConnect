@@ -113,12 +113,9 @@ router.post('/fund-escrow/:loadId', auth, async (req, res) => {
     // Record the shipper's mandate authorizing later off-session accessorial
     // charges (detention/lumper). Required before any Path B collection.
     if (req.body && req.body.mandateAccepted) {
-      await User.findByIdAndUpdate(req.user.userId, {
-        'stripe.accessorialMandate': {
-          acceptedAt: new Date(),
-          version: req.body.mandateVersion || 'v1',
-          ip: req.ip || (req.headers && req.headers['x-forwarded-for']) || null,
-        },
+      // On the company owner: that is whose saved card the later charges use.
+      await User.findByIdAndUpdate(req.user.companyOwnerId || req.user.userId, {
+        'stripe.accessorialMandate': { acceptedAt: new Date(), version: 'v1', ip: req.ip || null },
       });
     }
 
@@ -230,7 +227,8 @@ router.get('/price-breakdown', auth, (req, res) => {
 // ────────────────────────────────────────────────────────────────────────────
 router.get('/my', auth, async (req, res) => {
   try {
-    const { page = 1, limit = 20 } = req.query;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     // Company-scoped: payments are stamped with the owner id, so a dispatcher/driver
     // sub-account sees the company's payments.
     const scopeId = req.user.companyOwnerId || req.user.userId;
@@ -245,11 +243,11 @@ router.get('/my', auth, async (req, res) => {
         .populate('loadId', 'title origin destination')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(Number(limit)),
+        .limit(limit),
       Payment.countDocuments(filter),
     ]);
 
-    res.json({ payments, total, page: Number(page), pages: Math.ceil(total / limit) });
+    res.json({ payments, total, page, pages: Math.ceil(total / limit) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch payments' });
   }

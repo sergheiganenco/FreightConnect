@@ -33,6 +33,7 @@ const Invoice = require('../models/Invoice');
 const HOLD_HOURS = 48;
 // Card networks drop an authorisation after 5 days (Visa) to 7 days (others). A hold older than this is replaced.
 const HOLD_RENEW_DAYS = 4;
+const RENEWABLE_STATUSES = ['accepted', 'in-transit', 'delivered', 'disputed'];
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 
 // Who may receive the carrier's money right now. Any doubt means "hold": paying a carrier whose
@@ -81,7 +82,7 @@ async function createHold(loadId) {
     if (!load) return { funded: false, error: 'Load not found' };
     const amountCents = load.rateCents != null ? load.rateCents : Math.round(load.rate * 100);
 
-    const existing = await Payment.findOne({ loadId: load._id, status: { $in: ['pending', 'in_escrow'] } });
+    const existing = await Payment.findOne({ loadId: load._id, status: { $in: ['pending', 'in_escrow'] } }).select('+stripeClientSecret');
     if (existing) {
       // Reuse a hold only if it is for THIS booking. A leftover from an earlier booking would charge
       // the old amount and pay the old carrier.
@@ -179,6 +180,12 @@ async function renewHold(paymentId, stripeClient) {
   const payment = await Payment.findById(paymentId);
   if (!payment || payment.status !== 'in_escrow' || !payment.stripePaymentIntentId) return { ok: false, code: 'not_held' };
   const oldId = payment.stripePaymentIntentId;
+  // Only a booking that is still live and still uses this hold. A cancelled, re-posted or decided
+  // load must never put a new authorisation on the shipper's card.
+  const load = await Load.findById(payment.loadId).select('status acceptedBy escrowPaymentIntentId');
+  const live = load && RENEWABLE_STATUSES.includes(load.status)
+    && String(load.acceptedBy) === String(payment.carrierId) && load.escrowPaymentIntentId === oldId;
+  if (!live) return { ok: false, code: 'not_held' };
 
   let fresh;
   try {
@@ -214,8 +221,18 @@ async function renewHold(paymentId, stripeClient) {
     return { ok: false, code: 'not_held' };
   }
   await Load.updateOne({ _id: payment.loadId, escrowPaymentIntentId: oldId }, { $set: { escrowPaymentIntentId: fresh.id } });
-  // The payment no longer points at the old hold, so its "cancelled" webhook changes nothing. If this fails it expires by itself.
-  await stripe.paymentIntents.cancel(oldId).catch((e) => console.warn(`[freightPayment] old hold ${oldId} was not released:`, e.message));
+  // The payment no longer points at the old hold, so its "cancelled" webhook changes nothing.
+  try {
+    await stripe.paymentIntents.cancel(oldId);
+  } catch (e) {
+    // Stripe refuses to cancel a hold that was charged while this ran. The charge stands on the old
+    // hold, so the new one must go and the records point back at the old one.
+    console.warn(`[freightPayment] old hold ${oldId} could not be released, keeping it:`, e.message);
+    await stripe.paymentIntents.cancel(fresh.id).catch((err) => console.error(`[freightPayment] stray hold ${fresh.id} needs cancelling in Stripe:`, err.message));
+    await Payment.updateOne({ _id: payment._id, stripePaymentIntentId: fresh.id }, { $set: { stripePaymentIntentId: oldId } });
+    await Load.updateOne({ _id: payment.loadId, escrowPaymentIntentId: fresh.id }, { $set: { escrowPaymentIntentId: oldId } });
+    return { ok: false, code: 'not_held' };
+  }
   return { ok: true, paymentIntentId: fresh.id };
 }
 

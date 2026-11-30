@@ -427,3 +427,22 @@ test('a card hold confirmed after the load was already delivered still starts th
   expect(await Payment.findById(late.payment._id)).toMatchObject({ status: 'in_escrow', captureAfter: expect.any(Date) });
   expect(await Payment.findById(early.payment._id)).toMatchObject({ status: 'in_escrow', captureAfter: null }); // not delivered: no clock yet
 });
+
+test('late or partial Stripe events do not undo a held or charged payment; the card secret stays out of queries', async () => {
+  const held = await scene('in_escrow');
+  const pi = { id: held.payment.stripePaymentIntentId, metadata: {} };
+  await handleWebhookEvent({ id: `evt_fail_${held.payment._id}`, type: 'payment_intent.payment_failed', data: { object: pi } });
+  expect(await statusOf(held.payment)).toBe('in_escrow');
+
+  const paid = await scene('released');
+  await handleWebhookEvent({ id: `evt_cancel_${paid.payment._id}`, type: 'payment_intent.canceled', data: { object: { id: paid.payment.stripePaymentIntentId, metadata: {} } } });
+  expect(await statusOf(paid.payment)).toBe('released');
+
+  await Payment.updateOne({ _id: paid.payment._id }, { $set: { stripeChargeId: 'ch_partial', stripeClientSecret: 'secret_x' } });
+  await handleWebhookEvent({ id: `evt_refund_${paid.payment._id}`, type: 'charge.refunded', data: { object: { id: 'ch_partial', refunded: false, amount_refunded: 500 } } });
+  expect(await statusOf(paid.payment)).toBe('released');
+  await handleWebhookEvent({ id: `evt_refund2_${paid.payment._id}`, type: 'charge.refunded', data: { object: { id: 'ch_partial', refunded: true, amount_refunded: 100000 } } });
+  expect(await statusOf(paid.payment)).toBe('refunded');
+
+  expect((await Payment.findById(paid.payment._id)).stripeClientSecret).toBeUndefined();
+});

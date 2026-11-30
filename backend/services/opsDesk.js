@@ -109,18 +109,18 @@ async function collectCases({ adminId, env = process.env } = {}) {
     Payment.find({ status: 'captured', updatedAt: { $lt: new Date(Date.now() - HOUR) } }).sort({ updatedAt: 1 }).limit(100).lean(),
     // A fee (detention, cancelled truck) already collected from the shipper but not yet passed on to the carrier.
     Load.find({ accessorialCharges: { $elemMatch: { status: 'approved', shipperPaymentStatus: 'collected' } } }).select('title accessorialCharges').limit(100).lean(),
-    // Card holds still open. Only the ones on delivered loads become cases (below).
+    // Card holds still open. Only the ones on delivered loads or decided disputes become cases (below).
     Payment.find({ status: 'in_escrow' }).sort({ createdAt: 1 }).limit(500).lean(),
     // A dispute stops the charge on the shipper's card until an admin decides it.
     Load.find({ status: 'disputed' }).select('title disputeType disputeReason disputeClaimCents disputeFiledAt').sort({ disputeFiledAt: 1 }).limit(200).lean(),
     Load.find({ accessorialCharges: { $elemMatch: { source: 'system_detention', status: 'approved', locationVerified: { $ne: true }, adminConfirmedAt: null } } })
       .select('title accessorialCharges').limit(100).lean(),
   ]);
-  const deliveredIds = heldPayments.length
-    ? new Set((await Load.find({ _id: { $in: heldPayments.map((p) => p.loadId) }, status: 'delivered' }).select('_id').lean()).map((l) => String(l._id)))
-    : new Set();
+  const chargeableStatus = heldPayments.length
+    ? new Map((await Load.find({ _id: { $in: heldPayments.map((p) => p.loadId) }, status: { $in: ['delivered', 'resolved'] } }).select('status').lean()).map((l) => [String(l._id), l.status]))
+    : new Map();
   // Inside the hold window after delivery an uncharged card is normal; it is a case only once the window has passed.
-  const uncollected = heldPayments.filter((p) => deliveredIds.has(String(p.loadId)) && !(p.captureAfter && new Date(p.captureAfter).getTime() > Date.now() - HOUR));
+  const uncollected = heldPayments.filter((p) => chargeableStatus.has(String(p.loadId)) && !(p.captureAfter && new Date(p.captureAfter).getTime() > Date.now() - HOUR));
   const loadIds = [...claims, ...exceptions].map((c) => c.loadId);
   const loads = loadIds.length
     ? await Load.find({ _id: { $in: loadIds } }).select('title status deliverySignature.signedAt deliverySignature.signedByRole deliverySignature.note').lean()
@@ -152,10 +152,11 @@ async function collectCases({ adminId, env = process.env } = {}) {
     }))),
     ...uncollected.map((p) => {
       const days = Math.floor(age(p.createdAt) / 24);
+      const decided = chargeableStatus.get(String(p.loadId)) === 'resolved';
       return {
-        kind: 'payout', id: p._id, title: `Delivered, but the shipper has not been charged: ${money(p.amountCents)}`, detail: `Load ${p.loadId}`,
+        kind: 'payout', id: p._id, title: `${decided ? 'Dispute decided' : 'Delivered'}, but the shipper has not been charged: ${money(p.amountCents)}`, detail: `Load ${p.loadId}`,
         severity: 'critical', ageHours: age(p.createdAt), link: '/dashboard/admin/ledger',
-        proposal: review(`The load is delivered but the hold on the shipper's card was never collected, usually because the carrier has not finished payout setup. The hold was placed ${days} day${days === 1 ? '' : 's'} ago and card holds lapse after about 7 days; once it lapses the shipper has to pay again.`),
+        proposal: review(`The load is ${decided ? 'decided' : 'delivered'} but the hold on the shipper's card was never collected, usually because the carrier has not finished payout setup. The hold was placed ${days} day${days === 1 ? '' : 's'} ago and card holds lapse after about 7 days; once it lapses the shipper has to pay again.`),
       };
     }),
     ...stuckPayouts.map((p) => ({

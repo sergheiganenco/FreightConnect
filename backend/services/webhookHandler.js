@@ -221,12 +221,12 @@ const HANDLERS = {
       return handleAccessorialFailed(pi);
     }
 
-    const payment = await Payment.findOne({ stripePaymentIntentId: pi.id });
+    // Only a hold that was never authorised can fail; a late event must not undo a held or paid one.
+    const payment = await Payment.findOneAndUpdate(
+      { stripePaymentIntentId: pi.id, status: 'pending' },
+      { $set: { status: 'failed', failedAt: new Date() } },
+    );
     if (!payment) return;
-
-    payment.status = 'failed';
-    payment.failedAt = new Date();
-    await payment.save();
 
     const loadId = pi.metadata?.loadId || payment.loadId;
 
@@ -245,11 +245,11 @@ const HANDLERS = {
    */
   'payment_intent.canceled': async (event) => {
     const pi = event.data.object;
-    const payment = await Payment.findOne({ stripePaymentIntentId: pi.id });
+    const payment = await Payment.findOneAndUpdate(
+      { stripePaymentIntentId: pi.id, status: { $in: ['pending', 'in_escrow'] } },
+      { $set: { status: 'cancelled' } },
+    );
     if (!payment) return;
-
-    payment.status = 'cancelled';
-    await payment.save();
 
     const loadId = pi.metadata?.loadId || payment.loadId;
 
@@ -353,9 +353,12 @@ const HANDLERS = {
     const payment = await Payment.findOne({ stripeChargeId: charge.id });
     if (!payment) return;
 
-    payment.status = 'refunded';
-    payment.refundedAt = new Date();
-    await payment.save();
+    // A partial refund leaves the payment as it is; only a full one makes it "refunded".
+    if (charge.refunded) {
+      payment.status = 'refunded';
+      payment.refundedAt = new Date();
+      await payment.save();
+    }
 
     const displayAmount = centsToDollars(charge.amount_refunded);
 

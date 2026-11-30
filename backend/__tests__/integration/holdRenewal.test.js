@@ -74,6 +74,32 @@ describe('freightPayment.renewHold', () => {
     expect(await Notification.countDocuments({ userId: shipper._id, type: 'payment:hold_renew_failed' })).toBe(1);
   });
 
+  test('a cancelled or re-booked load never gets a new hold', async () => {
+    const cancelled = await heldLoad();
+    await Load.updateOne({ _id: cancelled.load._id }, { status: 'cancelled' });
+    const rebooked = await heldLoad();
+    await Load.updateOne({ _id: rebooked.load._id }, { acceptedBy: (await createTestUser({ role: 'carrier' }))._id });
+    const stripe = fakeStripe();
+    for (const { payment } of [cancelled, rebooked]) {
+      expect(await freightPayment.renewHold(payment._id, stripe)).toMatchObject({ ok: false, code: 'not_held' });
+    }
+    expect(stripe.calls.creates).toHaveLength(0);
+  });
+
+  test('if the old hold was charged meanwhile, the new one is cancelled and the old one kept', async () => {
+    const { load, payment } = await heldLoad();
+    const stripe = fakeStripe();
+    stripe.paymentIntents.cancel = async (id) => {
+      stripe.calls.cancels.push(id);
+      if (id === 'pi_old') throw new Error('This PaymentIntent has already been captured.');
+      return { id, status: 'canceled' };
+    };
+    expect(await freightPayment.renewHold(payment._id, stripe)).toMatchObject({ ok: false, code: 'not_held' });
+    expect(stripe.calls.cancels).toEqual(['pi_old', 'pi_new']);
+    expect((await Payment.findById(payment._id)).stripePaymentIntentId).toBe('pi_old');
+    expect((await Load.findById(load._id)).escrowPaymentIntentId).toBe('pi_old');
+  });
+
   test('a payment that is no longer a hold is left alone', async () => {
     const { payment } = await heldLoad();
     await Payment.updateOne({ _id: payment._id }, { status: 'released' });

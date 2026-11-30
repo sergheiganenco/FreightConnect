@@ -2,7 +2,10 @@
 const auth = require('../../middlewares/authMiddleware');
 const Load = require('../../models/Load');
 const { transitionLoadStatus } = require('../../services/loadStateMachine');
-const { notifyUserSafe } = require('../../utils/notifyUser');
+const { notifyUserSafe, notifyAdmins } = require('../../utils/notifyUser');
+
+const DISPUTE_TYPES = Load.schema.path('disputeType').enumValues.filter(Boolean);
+const MAX_CLAIM_CENTS = 100000000; // $1,000,000
 
 module.exports = (router, shared) => {
   // ========================================================================
@@ -31,7 +34,15 @@ module.exports = (router, shared) => {
 
       const userId = req.user.userId;
       const role   = req.user.role;
-      const { reason, type, claimAmountCents, evidence, evidenceUrls } = req.body;
+      const { evidenceUrls } = req.body;
+      const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+      const reason = text(req.body.reason, 2000);
+      const evidence = text(req.body.evidence, 2000);
+      const type = DISPUTE_TYPES.includes(req.body.type) ? req.body.type : 'general';
+      const claimAmountCents = req.body.claimAmountCents ?? 0;
+      if (!Number.isInteger(claimAmountCents) || claimAmountCents < 0 || claimAmountCents > MAX_CLAIM_CENTS) {
+        return res.status(400).json({ error: 'claimAmountCents must be a whole number of cents' });
+      }
 
       // Only shipper or carrier on this load can dispute
       const isShipper = String(load.postedBy) === userId;
@@ -60,8 +71,8 @@ module.exports = (router, shared) => {
           disputedBy: userId,
           disputedByRole: role,
           disputeReason: reason,
-          disputeType: type || 'general',
-          disputeClaimCents: claimAmountCents || 0,
+          disputeType: type,
+          disputeClaimCents: claimAmountCents,
           disputeFiledAt: new Date(),
         },
         userId,
@@ -85,9 +96,9 @@ module.exports = (router, shared) => {
           loadId: load._id,
           filedBy: userId,
           filedByRole: exRole,
-          type: EX_TYPE[type] || 'dispute',
+          type: Object.hasOwn(EX_TYPE, type) ? EX_TYPE[type] : 'dispute',
           severity: claimAmountCents > 100000 ? 'critical' : claimAmountCents > 25000 ? 'high' : 'medium',
-          title: `Dispute: ${type || 'general'}`,
+          title: `Dispute: ${type}`,
           description: reason,
           claimAmount: claimAmountCents ? claimAmountCents / 100 : undefined,
           // Only accept internal evidence paths (from our upload endpoint).
@@ -112,7 +123,7 @@ module.exports = (router, shared) => {
         notifyUserSafe(otherParty, {
           type: 'dispute_filed',
           title: 'Dispute Filed on Your Load',
-          body: `A ${type || 'general'} dispute has been filed on "${load.title}": ${reason}${claimAmountCents ? ` — Claim: $${(claimAmountCents / 100).toFixed(2)}` : ''}`,
+          body: `A ${type} dispute has been filed on "${load.title}": ${reason}${claimAmountCents ? ` — Claim: $${(claimAmountCents / 100).toFixed(2)}` : ''}`,
           link: role === 'shipper' ? '/dashboard/carrier/my-loads' : '/dashboard/shipper/loads',
           metadata: { loadId: load._id },
         });
@@ -134,8 +145,8 @@ module.exports = (router, shared) => {
       res.json({
         message: 'Dispute filed. Payment is on hold until an admin decides it.',
         loadStatus: 'disputed',
-        disputeType: type || 'general',
-        claimAmountCents: claimAmountCents || 0,
+        disputeType: type,
+        claimAmountCents,
         // Lets the client attach evidence files (POST /exceptions/:id/evidence)
         exceptionId,
       });
@@ -188,7 +199,6 @@ module.exports = (router, shared) => {
         return res.status(409).json({ error: result.error });
       }
 
-      // Handle escrow based on resolution
       const payoutPercent = carrierPayoutPercent ?? (resolution === 'shipper_fault' || resolution === 'dismissed' ? 100 : resolution === 'carrier_fault' ? 0 : 50);
 
       // Trust score adjustments
@@ -204,14 +214,20 @@ module.exports = (router, shared) => {
       }
 
       // Charge the carrier's share of the card hold. Does nothing when payments are off or the load
-      // has no hold; the decision and the split are recorded above either way.
-      try {
-        const settle = await require('../../services/freightPayment').settleDispute(load._id, payoutPercent);
-        if (settle && settle.ok === false && !['stripe_unavailable', 'no_escrow'].includes(settle.code)) {
-          console.warn('[resolve] escrow settlement:', settle.code, settle.error);
-        }
-      } catch (e) {
-        console.error('[resolve] escrow settlement failed (non-fatal):', e.message);
+      // has no hold; the decision and the split are recorded above either way. A decision that could
+      // not move the money must reach a person: the load is resolved, so nothing retries it.
+      const settle = await require('../../services/freightPayment').settleDispute(load._id, payoutPercent)
+        .catch((e) => ({ ok: false, code: 'error', error: e.message }));
+      // 'not_in_escrow' has already told the admins when the money had moved.
+      if (!settle.ok && !['stripe_unavailable', 'no_escrow', 'not_in_escrow'].includes(settle.code)) {
+        console.warn('[resolve] the dispute decision was not paid:', settle.code, settle.error);
+        await notifyAdmins({
+          type: 'payment:dispute_settlement_failed',
+          title: 'A dispute was decided but the money did not move',
+          body: `Load ${load._id}: the carrier's ${payoutPercent}% was not charged (${settle.error || settle.code}). The card hold is still open; settle it in Stripe.`,
+          link: '/dashboard/admin/ops-desk',
+          metadata: { loadId: String(load._id), payoutPercent, priority: 'high' },
+        });
       }
 
       // Notify both parties
