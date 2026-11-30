@@ -45,9 +45,9 @@ run against a mock):
 - [ ] Capturing with `amount_to_capture` below the authorised amount releases the remainder (dispute split).
 - [ ] Capturing with `application_fee_amount` equal to the captured amount leaves the carrier's account with
       nothing (used when a factoring notice arrives after booking).
-- [ ] A card authorisation lasts about 7 days. A load delivered more than 5 days after booking can reach the end
-      of its 48-hour window with the hold expired; the payment is then marked failed and an admin is told.
-      Decide whether to re-authorise near pickup before long hauls are common.
+- [ ] A card authorisation lasts 5 to 7 days. A hold older than 4 days is replaced automatically on the same
+      saved card (the 15-minute settlement job). Test in test mode: age a hold, check a new one appears and the
+      old one is cancelled; then with a declining test card, check the shipper and admins are notified.
 
 ## Stage 0 — Prerequisites (Stripe test mode)
 

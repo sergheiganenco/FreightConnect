@@ -41,6 +41,9 @@ const PaymentSchema = new mongoose.Schema({
   route: { type: String, enum: ['direct', 'platform'], default: 'platform' },
   // Set at delivery: the card is charged once this time has passed, unless the load is disputed first.
   captureAfter: { type: Date, default: null },
+  // Card holds expire after a few days; the settlement job replaces an old one (freightPayment.renewHold).
+  holdRenewedAt:     { type: Date, default: null },
+  holdRenewFailedAt: { type: Date, default: null },   // the card refused; staff were told, not retried
 
   // Who a captured-but-unpaid payout belongs to, fixed at capture. 'factor' is permanent: the money
   // is owed to the factoring company and must never later be sent to the carrier.

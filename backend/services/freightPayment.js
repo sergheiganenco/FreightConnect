@@ -2,6 +2,7 @@
  * The freight payment for one load.
  *
  *   booking    createHold       authorise the shipper's card; nothing is charged
+ *   waiting    renewHold        replace a hold before the card network lets it expire
  *   delivery   startHoldWindow  start the window in which a dispute can still stop the charge
  *   window end settle           charge the card and pay the carrier
  *   dispute    settleDispute    charge only the carrier's share; the rest of the authorisation is released
@@ -30,6 +31,8 @@ const Invoice = require('../models/Invoice');
 
 // After delivery the shipper has this long to file a dispute before the card is charged. The screens say "48 hours" too.
 const HOLD_HOURS = 48;
+// Card networks drop an authorisation after 5 days (Visa) to 7 days (others). A hold older than this is replaced.
+const HOLD_RENEW_DAYS = 4;
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 
 // Who may receive the carrier's money right now. Any doubt means "hold": paying a carrier whose
@@ -162,6 +165,79 @@ async function cancelHold(paymentIntentId) {
   if (!stripe) throw new Error('STRIPE_SECRET_KEY is not configured');
   const cancelled = await stripe.paymentIntents.cancel(paymentIntentId, { cancellation_reason: 'requested_by_customer' });
   return { success: true, status: cancelled.status };
+}
+
+/**
+ * Replace a hold that is close to expiring with a fresh one on the same saved card, without the
+ * shipper present. The new hold is made first and the old one released after, so the load is never
+ * left without a hold. If the card refuses, the old hold stays and people are told once.
+ * @returns {Promise<{ ok: boolean, code?: string, error?: string, paymentIntentId?: string }>}
+ */
+async function renewHold(paymentId, stripeClient) {
+  const stripe = stripeClient || getStripe();
+  if (!stripe) return { ok: false, code: 'stripe_unavailable' };
+  const payment = await Payment.findById(paymentId);
+  if (!payment || payment.status !== 'in_escrow' || !payment.stripePaymentIntentId) return { ok: false, code: 'not_held' };
+  const oldId = payment.stripePaymentIntentId;
+
+  let fresh;
+  try {
+    const old = await stripe.paymentIntents.retrieve(oldId);
+    const params = {
+      amount: payment.amountCents,
+      currency: 'usd',
+      capture_method: 'manual',
+      customer: old.customer,
+      payment_method: old.payment_method,
+      off_session: true,
+      confirm: true,
+      metadata: old.metadata,
+    };
+    if (payment.route === 'direct') {
+      params.transfer_data = { destination: old.transfer_data.destination };
+      params.application_fee_amount = payment.platformFeeCents;
+    }
+    fresh = await stripe.paymentIntents.create(params, { idempotencyKey: `hold_renew_${oldId}` });
+    if (fresh.status !== 'requires_capture') throw new Error(`the new hold is "${fresh.status}", not authorised`);
+  } catch (e) {
+    if (fresh) await stripe.paymentIntents.cancel(fresh.id).catch(() => {});
+    return holdRenewalFailed(payment, e.message);
+  }
+
+  // Swap only if the old hold is still the live one; a charge or cancellation in the meantime wins.
+  const swapped = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: 'in_escrow', stripePaymentIntentId: oldId },
+    { $set: { stripePaymentIntentId: fresh.id, stripeChargeId: fresh.latest_charge || null, holdRenewedAt: new Date(), holdRenewFailedAt: null }, $unset: { stripeClientSecret: 1 } },
+  );
+  if (!swapped) {
+    await stripe.paymentIntents.cancel(fresh.id).catch(() => {});
+    return { ok: false, code: 'not_held' };
+  }
+  await Load.updateOne({ _id: payment.loadId, escrowPaymentIntentId: oldId }, { $set: { escrowPaymentIntentId: fresh.id } });
+  // The payment no longer points at the old hold, so its "cancelled" webhook changes nothing. If this fails it expires by itself.
+  await stripe.paymentIntents.cancel(oldId).catch((e) => console.warn(`[freightPayment] old hold ${oldId} was not released:`, e.message));
+  return { ok: true, paymentIntentId: fresh.id };
+}
+
+// The card refused a new hold. Tell the shipper and the admins once; the job does not try this payment again.
+async function holdRenewalFailed(payment, error) {
+  console.warn(`[freightPayment] renewing the hold for load ${payment.loadId} failed:`, error);
+  await Payment.updateOne({ _id: payment._id }, { $set: { holdRenewFailedAt: new Date() } });
+  await notifyUserSafe(String(payment.shipperId), {
+    type: 'payment:hold_renew_failed',
+    title: 'Your card hold could not be renewed',
+    body: `The ${dollars(payment.amountCents)} hold for your load is about to expire and your card refused a new one. FreightConnect staff will contact you to arrange payment.`,
+    link: '/dashboard/shipper/loads',
+    metadata: { loadId: String(payment.loadId) },
+  });
+  await notifyAdmins({
+    type: 'payment:hold_renew_failed',
+    title: 'A card hold is about to expire',
+    body: `Load ${payment.loadId}: the ${dollars(payment.amountCents)} hold could not be renewed (${error}). Arrange payment with the shipper before the hold lapses.`,
+    link: '/dashboard/admin/ops-desk',
+    metadata: { loadId: String(payment.loadId), paymentId: String(payment._id), priority: 'high' },
+  });
+  return { ok: false, code: 'renew_failed', error };
 }
 
 /**
@@ -495,9 +571,11 @@ async function payoutCaptured(paymentId, stripeClient) {
 
 module.exports = {
   HOLD_HOURS,
+  HOLD_RENEW_DAYS,
   shipperHasPaymentMethod,
   createHold,
   cancelHold,
+  renewHold,
   startHoldWindow,
   settle,
   settleDispute,
