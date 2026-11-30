@@ -26,6 +26,8 @@ const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 const money = (cents) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
 const propose = (action, rule, reason) => ({ action, rule, reason });
 const review = (reason) => ({ action: 'review', rule: null, reason });
+// A waiting-time charge the shipper approved whose arrival or departure was entered by hand: held until an admin confirms it.
+const unverifiedFee = (c) => c.source === 'system_detention' && c.status === 'approved' && c.locationVerified !== true && !c.adminConfirmedAt;
 
 const RULE_LABELS = {
   'claim.receiver_noted_problem': 'Claim: approve when the receiver recorded the problem at delivery',
@@ -95,7 +97,7 @@ async function autoResolve() {
 // ── Step 2: the queue ────────────────────────────────────────────────────────
 async function collectCases({ adminId, env = process.env } = {}) {
   const open = { $in: ['open', 'investigating'] };
-  const [claims, exceptions, reviews, frauds, carriers, shippers, contacts, stuckPayouts, unpaidFees, heldPayments] = await Promise.all([
+  const [claims, exceptions, reviews, frauds, carriers, shippers, contacts, stuckPayouts, unpaidFees, heldPayments, disputes, heldFees] = await Promise.all([
     Claim.find({ status: open }).sort({ createdAt: 1 }).limit(200).lean(),
     Exception.find({ status: open }).sort({ createdAt: 1 }).limit(200).lean(),
     ReviewQueue.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(200).populate('subjectUser', 'companyName name').lean(),
@@ -109,6 +111,10 @@ async function collectCases({ adminId, env = process.env } = {}) {
     Load.find({ accessorialCharges: { $elemMatch: { status: 'approved', shipperPaymentStatus: 'collected' } } }).select('title accessorialCharges').limit(100).lean(),
     // Card holds still open. Only the ones on delivered loads become cases (below).
     Payment.find({ status: 'in_escrow' }).sort({ createdAt: 1 }).limit(500).lean(),
+    // A dispute stops the charge on the shipper's card until an admin decides it.
+    Load.find({ status: 'disputed' }).select('title disputeType disputeReason disputeClaimCents disputeFiledAt').sort({ disputeFiledAt: 1 }).limit(200).lean(),
+    Load.find({ accessorialCharges: { $elemMatch: { source: 'system_detention', status: 'approved', locationVerified: { $ne: true }, adminConfirmedAt: null } } })
+      .select('title accessorialCharges').limit(100).lean(),
   ]);
   const deliveredIds = heldPayments.length
     ? new Set((await Load.find({ _id: { $in: heldPayments.map((p) => p.loadId) }, status: 'delivered' }).select('_id').lean()).map((l) => String(l._id)))
@@ -124,7 +130,21 @@ async function collectCases({ adminId, env = process.env } = {}) {
   const now = Date.now();
   const age = (d) => Math.max(0, Math.round((now - new Date(d || now).getTime()) / HOUR));
 
+  const disputedIds = new Set(disputes.map((l) => String(l._id)));
   const cases = [
+    ...disputes.map((l) => ({
+      kind: 'dispute', id: l._id, disputeLoadId: l._id,
+      title: `Dispute: ${String(l.disputeType || 'general').replace(/_/g, ' ')}${l.disputeClaimCents ? `, ${money(l.disputeClaimCents)} claimed` : ''}`,
+      detail: `${l.title}${l.disputeReason ? `\n${String(l.disputeReason).slice(0, 500)}` : ''}`,
+      severity: 'high', ageHours: age(l.disputeFiledAt), link: '/dashboard/admin/exceptions',
+      proposal: review('Who is at fault is decided by a person. The shipper\'s card is not charged and the carrier is not paid until you decide. Evidence is on the issue screen.'),
+    })),
+    ...heldFees.flatMap((l) => l.accessorialCharges.filter(unverifiedFee).map((c) => ({
+      kind: 'detention_review', id: c._id, confirmFee: { loadId: l._id, chargeId: c._id },
+      title: `Waiting-time charge to confirm: ${money(c.amountCents)}`, detail: l.title,
+      severity: 'medium', ageHours: age(c.approvedAt), link: null,
+      proposal: review('The shipper approved this charge, but the arrival or departure time was entered by hand, not recorded by GPS. Confirming it collects the charge and pays the carrier.'),
+    }))),
     ...unpaidFees.flatMap((l) => l.accessorialCharges.filter((c) => c.status === 'approved' && c.shipperPaymentStatus === 'collected').map((c) => ({
       kind: 'payout', id: c._id, title: `Collected fee not paid to the carrier: ${c.type}, ${money(c.amountCents)}`, detail: l.title,
       severity: 'critical', ageHours: age(c.approvedAt), link: '/dashboard/admin/ledger',
@@ -147,7 +167,8 @@ async function collectCases({ adminId, env = process.env } = {}) {
       kind: 'claim', id: c._id, title: `Cargo claim: ${c.type}, ${money(c.amountCents)}`, detail: loadOf(c.loadId)?.title || null,
       severity: c.amountCents > CLAIM_REVIEW_LIMIT_CENTS ? 'high' : 'medium', ageHours: age(c.createdAt), link: '/dashboard/admin/claims', proposal: claimProposal(c, loadOf(c.loadId)),
     })),
-    ...exceptions.map((e) => ({
+    // The issue a dispute opened is the dispute case above, not a second case.
+    ...exceptions.filter((e) => !(disputedIds.has(String(e.loadId)) && /^Dispute: /.test(e.title || ''))).map((e) => ({
       kind: 'exception', id: e._id, title: e.title, detail: loadOf(e.loadId)?.title || null,
       severity: e.severity || 'medium', ageHours: age(e.createdAt), link: '/dashboard/admin/exceptions', proposal: exceptionProposal(e, loadOf(e.loadId)),
     })),

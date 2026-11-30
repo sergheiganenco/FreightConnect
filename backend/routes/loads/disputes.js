@@ -12,16 +12,16 @@ module.exports = (router, shared) => {
   //    - Cargo damaged during transit → carrier liable
   //    - Shipper claims short delivery → weigh/count dispute
   //    - Carrier claims incorrect freight description → overweight, hazmat undisclosed
-  //    - Payment dispute → shipper won't release escrow
+  //    - Payment dispute → shipper refuses to pay
   //
   //  Flow:
-  //    1. Either party files dispute → load status = 'disputed', escrow frozen
+  //    1. Either party files dispute → load status = 'disputed'; the shipper's card is not charged
   //    2. Both parties can add evidence (notes, photos via exceptions)
-  //    3. Admin reviews and resolves:
-  //       - "carrier_fault" → escrow refunded to shipper (full or partial)
-  //       - "shipper_fault" → escrow released to carrier
-  //       - "split" → partial refund + partial release
-  //       - "dismissed" → escrow released to carrier (no fault found)
+  //    3. Admin decides (Operations Desk); the card is charged for the carrier's share only:
+  //       - "carrier_fault" → carrier paid nothing
+  //       - "shipper_fault" → carrier paid in full
+  //       - "split" → carrier paid the given share
+  //       - "dismissed" → carrier paid in full (no fault found)
   // ========================================================================
 
   router.put('/:id/dispute', auth, async (req, res) => {
@@ -125,14 +125,14 @@ module.exports = (router, shared) => {
           channelType: 'load_thread',
           channelId: `load_${load._id}`,
           sender: null,
-          content: `⚠ Dispute filed by ${role}: "${reason}". Escrow is frozen until resolution.${claimAmountCents ? ` Claim: $${(claimAmountCents / 100).toFixed(2)}.` : ''}`,
+          content: `⚠ Dispute filed by ${role}: "${reason}". Payment is on hold until an admin decides it.${claimAmountCents ? ` Claim: $${(claimAmountCents / 100).toFixed(2)}.` : ''}`,
           messageType: 'system',
           readBy: [],
         });
       } catch { /* non-critical */ }
 
       res.json({
-        message: 'Dispute filed successfully. Escrow has been frozen pending resolution.',
+        message: 'Dispute filed. Payment is on hold until an admin decides it.',
         loadStatus: 'disputed',
         disputeType: type || 'general',
         claimAmountCents: claimAmountCents || 0,
@@ -158,7 +158,11 @@ module.exports = (router, shared) => {
         return res.status(409).json({ error: 'Load is not in disputed status' });
       }
 
-      const { resolution, notes, carrierPayoutPercent } = req.body;
+      const { resolution, carrierPayoutPercent } = req.body;
+      const notes = typeof req.body.notes === 'string' ? req.body.notes.trim().slice(0, 1000) : '';
+      if (carrierPayoutPercent !== undefined && !(Number.isInteger(carrierPayoutPercent) && carrierPayoutPercent >= 0 && carrierPayoutPercent <= 100)) {
+        return res.status(400).json({ error: 'carrierPayoutPercent must be a whole number from 0 to 100' });
+      }
       // resolution: 'carrier_fault', 'shipper_fault', 'split', 'dismissed'
       if (!['carrier_fault', 'shipper_fault', 'split', 'dismissed'].includes(resolution)) {
         return res.status(400).json({ error: 'resolution must be: carrier_fault, shipper_fault, split, or dismissed' });
@@ -173,7 +177,7 @@ module.exports = (router, shared) => {
           disputeResolution: resolution,
           disputeResolvedAt: new Date(),
           disputeResolvedBy: req.user.userId,
-          disputeNotes: notes || '',
+          disputeNotes: notes,
           disputeCarrierPayoutPercent: carrierPayoutPercent ?? (resolution === 'shipper_fault' || resolution === 'dismissed' ? 100 : resolution === 'carrier_fault' ? 0 : 50),
         },
         req.user.userId,
@@ -212,17 +216,24 @@ module.exports = (router, shared) => {
 
       // Notify both parties
       const resolutionLabel = {
-        carrier_fault: 'Carrier at fault — escrow refunded to shipper',
-        shipper_fault: 'Shipper at fault — escrow released to carrier',
-        split: `Split decision — carrier receives ${payoutPercent}%`,
-        dismissed: 'Dispute dismissed — escrow released to carrier',
+        carrier_fault: 'Carrier at fault',
+        shipper_fault: 'Shipper at fault',
+        split: 'Split decision',
+        dismissed: 'Dispute dismissed',
       };
+      const moneyNote = `The carrier is paid ${payoutPercent}% of the freight charge${payoutPercent < 100 ? '; the rest is not charged to the shipper' : ''}.`;
+
+      // The issue this dispute opened is decided with it.
+      await require('../../models/Exception').updateMany(
+        { loadId: load._id, status: { $in: ['open', 'investigating'] }, title: /^Dispute: / },
+        { $set: { status: 'resolved', resolvedAt: new Date(), resolution: `${resolutionLabel[resolution]}. ${moneyNote}` } },
+      ).catch((e) => console.error('[resolve] closing the dispute issue failed (non-fatal):', e.message));
 
       [load.postedBy, load.acceptedBy].filter(Boolean).forEach(uid => {
         notifyUserSafe(uid, {
           type: 'dispute_resolved',
           title: 'Dispute Resolved',
-          body: `"${load.title}": ${resolutionLabel[resolution]}. ${notes || ''}`,
+          body: `"${load.title}": ${resolutionLabel[resolution]}. ${moneyNote}${notes ? ` ${notes}` : ''}`,
           link: String(uid) === String(load.postedBy) ? '/dashboard/shipper/loads' : '/dashboard/carrier/my-loads',
           metadata: { loadId: load._id, resolution, payoutPercent },
         });

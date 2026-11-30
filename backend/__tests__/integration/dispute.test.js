@@ -105,6 +105,43 @@ describe('Dispute lifecycle', () => {
     expect(load.disputeCarrierPayoutPercent).toBe(60);
   });
 
+  test('the operations desk lists the dispute once, and deciding it closes the issue it opened', async () => {
+    const desk = require('../../services/opsDesk');
+    const { shipper, admin, loadId } = await loadInTransit();
+    await request(app).put(`/api/loads/${loadId}/dispute`).set('Authorization', `Bearer ${generateToken(shipper)}`)
+      .send({ reason: 'two pallets missing', type: 'short_delivery', claimAmountCents: 40000 });
+
+    const mine = async () => (await desk.collectCases({})).filter((c) => String(c.disputeLoadId || '') === String(loadId) || c.detail === 'Dispute Load');
+    let cases = await mine();
+    expect(cases.map((c) => c.kind)).toEqual(['dispute']); // not also listed as a plain issue
+    expect(cases[0].title).toMatch(/short delivery, \$400\.00 claimed/);
+
+    const resolve = (body) => request(app).put(`/api/loads/${loadId}/resolve`).set('Authorization', `Bearer ${generateToken(admin)}`).send(body);
+    expect((await resolve({ resolution: 'split', carrierPayoutPercent: 150 })).status).toBe(400);
+    expect((await resolve({ resolution: 'split', carrierPayoutPercent: 33.3 })).status).toBe(400);
+    expectStatus(await resolve({ resolution: 'carrier_fault' }), 200);
+
+    expect((await Exception.findOne({ loadId })).status).toBe('resolved');
+    expect(await mine()).toEqual([]);
+  });
+
+  test('the desk lists a shipper-approved waiting-time charge with a hand-entered time until an admin confirms it', async () => {
+    const desk = require('../../services/opsDesk');
+    const { carrier, loadId } = await loadInTransit();
+    await Load.updateOne({ _id: loadId }, { $push: { accessorialCharges: {
+      type: 'detention', source: 'system_detention', amountCents: 15000, status: 'approved', approvedAt: new Date(), locationVerified: false, requestedBy: carrier._id,
+    } } });
+    const waiting = async () => (await desk.collectCases({})).filter((c) => c.kind === 'detention_review');
+    const [c] = await waiting();
+    expect(c.title).toMatch(/\$150\.00/);
+
+    expect(String(c.confirmFee.loadId)).toBe(String(loadId));
+
+    // Confirming it (covered in securityHardening.test.js) takes it off the desk.
+    await Load.updateOne({ _id: loadId, 'accessorialCharges._id': c.confirmFee.chargeId }, { $set: { 'accessorialCharges.$.adminConfirmedAt': new Date() } });
+    expect(await waiting()).toEqual([]);
+  });
+
   test('a non-party cannot file a dispute (403)', async () => {
     const { loadId } = await loadInTransit();
     const stranger = await createTestUser({ role: 'shipper' });

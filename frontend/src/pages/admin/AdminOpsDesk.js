@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Box, Button, Chip, CircularProgress, IconButton, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import { useNavigate } from "react-router-dom";
 import api from "../../services/api";
@@ -7,8 +7,15 @@ import api from "../../services/api";
 const SEVERITY_COLOR = { critical: "error", high: "error", medium: "warning", low: "default" };
 const ACTION_LABEL = { approve: "Recommend: approve", deny: "Recommend: deny", resolve: "Recommend: resolve", dismiss: "Recommend: dismiss", review: "Needs your decision" };
 const KIND_LABEL = {
-  payout: "Payout", claim: "Claim", exception: "Issue", fraud: "Fraud", review: "Account", carrier_verification: "Carrier", shipper_verification: "Shipper", contact: "Message",
+  payout: "Payout", dispute: "Dispute", detention_review: "Waiting time", claim: "Claim", exception: "Issue", fraud: "Fraud", review: "Account", carrier_verification: "Carrier", shipper_verification: "Shipper", contact: "Message",
 };
+// What each dispute decision pays the carrier. A split asks for the share.
+const DECISIONS = [
+  { value: "dismissed", label: "Dismiss the dispute (carrier paid in full)" },
+  { value: "shipper_fault", label: "Shipper at fault (carrier paid in full)" },
+  { value: "carrier_fault", label: "Carrier at fault (carrier paid nothing)" },
+  { value: "split", label: "Split (carrier paid a share)" },
+];
 const age = (h) => (h < 1 ? "under an hour" : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
 
 /** Everything that needs a person, in one list, each with a rule-based recommendation. Recommendations never act. */
@@ -31,6 +38,26 @@ export default function AdminOpsDesk() {
     api.post(`/payments/${id}/retry-payout`)
       .then(() => { setNotice({ severity: "success", text: "Payout sent to the carrier." }); load(); })
       .catch((e) => setNotice({ severity: "error", text: e.response?.data?.error || "The payout could not be sent." }))
+      .finally(() => setSending(null));
+  };
+
+  const [deciding, setDeciding] = useState(null); // { loadId, title, resolution, percent, notes }
+  const decideDispute = () => {
+    const { loadId, resolution, percent, notes } = deciding;
+    setSending(loadId); setNotice(null);
+    api.put(`/loads/${loadId}/resolve`, { resolution, notes, ...(resolution === "split" ? { carrierPayoutPercent: Number(percent) } : {}) })
+      .then(() => { setDeciding(null); setNotice({ severity: "success", text: "Dispute decided. Both sides have been told." }); load(); })
+      .catch((e) => setNotice({ severity: "error", text: e.response?.data?.error || "The decision could not be saved." }))
+      .finally(() => setSending(null));
+  };
+  const splitValid = deciding?.resolution !== "split" || (Number.isInteger(Number(deciding.percent)) && deciding.percent !== "" && Number(deciding.percent) >= 0 && Number(deciding.percent) <= 100);
+
+  const confirmFee = ({ loadId, chargeId }) => {
+    if (!window.confirm("Confirm this waiting-time charge? It will be collected from the shipper and paid to the carrier.")) return;
+    setSending(chargeId); setNotice(null);
+    api.put(`/loads/${loadId}/accessorials/${chargeId}/confirm-unverified`)
+      .then(() => { setNotice({ severity: "success", text: "Waiting-time charge confirmed." }); load(); })
+      .catch((e) => setNotice({ severity: "error", text: e.response?.data?.error || "The charge could not be confirmed." }))
       .finally(() => setSending(null));
   };
 
@@ -86,6 +113,8 @@ export default function AdminOpsDesk() {
                   <Stack direction={{ xs: "row", sm: "column" }} spacing={1} sx={{ flexShrink: 0 }}>
                     {c.retryPayoutId && <Button variant="contained" disabled={sending === c.retryPayoutId} onClick={() => sendPayout(c.retryPayoutId)}>Send payout</Button>}
                     {c.factorPaidId && <Button variant="contained" disabled={sending === c.factorPaidId} onClick={() => markFactorPaid(c.factorPaidId)}>Mark factor paid</Button>}
+                    {c.disputeLoadId && <Button variant="contained" onClick={() => setDeciding({ loadId: c.disputeLoadId, title: c.title, resolution: "dismissed", percent: "50", notes: "" })}>Decide</Button>}
+                    {c.confirmFee && <Button variant="contained" disabled={sending === c.confirmFee.chargeId} onClick={() => confirmFee(c.confirmFee)}>Confirm charge</Button>}
                     {c.link && <Button variant="outlined" onClick={() => navigate(c.link)}>Open</Button>}
                   </Stack>
                 </Stack>
@@ -109,6 +138,29 @@ export default function AdminOpsDesk() {
           )}
         </>
       )}
+
+      <Dialog open={!!deciding} onClose={() => setDeciding(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Decide this dispute</DialogTitle>
+        {deciding && (
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              <Typography variant="body2" color="text.secondary">{deciding.title}. The decision is final: it charges the shipper&apos;s card for the carrier&apos;s share only.</Typography>
+              <TextField select label="Decision" value={deciding.resolution} onChange={(e) => setDeciding({ ...deciding, resolution: e.target.value })}>
+                {DECISIONS.map((d) => <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
+              </TextField>
+              {deciding.resolution === "split" && (
+                <TextField label="Carrier's share (%)" type="number" value={deciding.percent} error={!splitValid} helperText="A whole number from 0 to 100"
+                  onChange={(e) => setDeciding({ ...deciding, percent: e.target.value })} inputProps={{ min: 0, max: 100, step: 1 }} />
+              )}
+              <TextField label="Reason shown to both sides" multiline minRows={2} value={deciding.notes} onChange={(e) => setDeciding({ ...deciding, notes: e.target.value })} inputProps={{ maxLength: 1000 }} />
+            </Stack>
+          </DialogContent>
+        )}
+        <DialogActions>
+          <Button onClick={() => setDeciding(null)}>Cancel</Button>
+          <Button variant="contained" disabled={!deciding || !splitValid || sending === deciding.loadId} onClick={decideDispute}>Save decision</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

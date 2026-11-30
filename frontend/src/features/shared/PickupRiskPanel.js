@@ -154,7 +154,7 @@ export default function PickupRiskPanel({ load, userRole, onChanged }) {
               {standby == null ? 'Standby carriers will be notified.' : `${standby} standby carrier(s) will be notified; they still have to book it themselves.`}</p>
             <p>The carrier is notified that the load was released and why, and how to respond. {releaseReason === 'no_show'
               ? 'A suspected no-show is sent to FreightConnect staff for review.'
-              : ''} Any escrow hold is released. No trust-score penalty is applied automatically.</p>
+              : ''} Any hold on the shipper's card is released. No trust-score penalty is applied automatically.</p>
             <p>{v?.lines[0]}</p>
           </DialogContentText>
         </DialogContent>

@@ -53,7 +53,7 @@ export default function DisputeSection({ load, setLoad, onOk }) {
       setLoad(p => ({ ...p, status: 'disputed', disputeReason: dispReason.trim(), disputeType: dispType }));
       setShowDisputeForm(false);
       setDispFiles([]);
-      onOk('Dispute filed. Escrow is frozen until an admin resolves it.');
+      onOk('Dispute filed. Payment is on hold until an admin decides it.');
     } catch (err) {
       setDispError(err.response?.data?.error || 'Failed to file dispute.');
     }
@@ -67,7 +67,7 @@ export default function DisputeSection({ load, setLoad, onOk }) {
           <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
           <Alert severity="error" sx={{ bgcolor: tint(semantic.error, 0.08), color: T.primary }}>
             <Typography variant="body2" fontWeight={700}>
-              Dispute filed{load.disputeType ? ` — ${String(load.disputeType).replace(/_/g, ' ')}` : ''}. Escrow is frozen pending admin resolution.
+              Dispute filed{load.disputeType ? ` — ${String(load.disputeType).replace(/_/g, ' ')}` : ''}. Payment is on hold until an admin decides it.
             </Typography>
             {load.disputeReason && (
               <Typography variant="caption" sx={{ color: T.secondary }}>{load.disputeReason}</Typography>
@@ -96,7 +96,7 @@ export default function DisputeSection({ load, setLoad, onOk }) {
           <Collapse in={showDisputeForm}>
             <Stack spacing={1.5} sx={{ p: 2, borderRadius: 2, bgcolor: tint(semantic.error, 0.06), border: `1px solid ${tint(semantic.error, 0.2)}` }}>
               <Typography variant="caption" sx={{ color: T.secondary }}>
-                Filing a dispute freezes escrow until an admin reviews the evidence and resolves it.
+                Filing a dispute puts payment on hold until an admin reviews the evidence and decides it.
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <FormControl size="small" fullWidth sx={darkFieldSx}>

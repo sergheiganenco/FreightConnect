@@ -305,7 +305,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
             )}
             {loadState.status === 'disputed' && (
               <Chip
-                label="Disputed — Escrow Frozen"
+                label="Disputed — Payment On Hold"
                 size="small"
                 sx={{ bgcolor: tint(semantic.error, 0.18), color: semantic.error, fontWeight: 700 }}
               />
@@ -736,7 +736,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
             <Stack spacing={2} sx={{ pt: 1 }}>
               <Typography variant="body2">
                 {loadState.status === 'accepted'
-                  ? 'A carrier has already booked this load. Cancelling releases them, notifies them, and a $250 TONU (truck ordered, not used) fee is owed to the carrier unless your contract sets a different rate. Any escrow hold is released.'
+                  ? 'A carrier has already booked this load. Cancelling releases them, notifies them, and a $250 TONU (truck ordered, not used) fee is owed to the carrier unless your contract sets a different rate. Any hold on your card is released.'
                   : 'This load is still open and has no carrier. It will be withdrawn from the load board. No fee applies.'}
               </Typography>
               <TextField
