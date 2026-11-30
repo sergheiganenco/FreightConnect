@@ -389,3 +389,14 @@ describe('money goes straight to the carrier', () => {
     expect(cases.some((c) => String(c.id) === String(overdue.payment._id))).toBe(true);
   });
 });
+
+test('a card hold confirmed after the load was already delivered still starts the window before the charge', async () => {
+  const late = await scene('pending');
+  await Load.updateOne({ _id: late.load._id }, { $set: { status: 'delivered' } });
+  const early = await scene('pending');
+  const confirmed = (p) => handleWebhookEvent({ id: `evt_hold_${p._id}`, type: 'payment_intent.amount_capturable_updated', data: { object: { id: p.stripePaymentIntentId, amount: 100000, metadata: {} } } });
+  await confirmed(late.payment);
+  await confirmed(early.payment);
+  expect(await Payment.findById(late.payment._id)).toMatchObject({ status: 'in_escrow', captureAfter: expect.any(Date) });
+  expect(await Payment.findById(early.payment._id)).toMatchObject({ status: 'in_escrow', captureAfter: null }); // not delivered: no clock yet
+});

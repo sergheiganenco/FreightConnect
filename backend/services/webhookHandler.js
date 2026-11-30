@@ -11,7 +11,7 @@ const User = require('../models/User');
 const { notifyUserSafe, notifyAdmins } = require('../utils/notifyUser');
 const { centsToDollars, calculatePlatformFee, calculateCarrierPayout } = require('./paymentValidator');
 const ledgerService = require('./ledgerService');
-const { HOLD_HOURS } = require('./freightPayment');
+const { HOLD_HOURS, startHoldWindow } = require('./freightPayment');
 
 /**
  * Path B — an off-session accessorial (detention) collection succeeded. Mark the
@@ -95,6 +95,11 @@ const HANDLERS = {
 
     const loadId = pi.metadata?.loadId || payment.loadId;
     const displayAmount = centsToDollars(pi.amount);
+
+    // A hold confirmed after the load was already delivered missed the delivery step that starts
+    // the window before the charge. Start it now, or the card would never be charged.
+    const held = await Load.findById(payment.loadId).select('status');
+    if (held && held.status === 'delivered') await startHoldWindow(payment.loadId);
 
     // Ledger: shipper funds move into escrow holding. Never let a ledger failure
     // break the actual escrow state transition above.
