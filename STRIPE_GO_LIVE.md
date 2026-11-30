@@ -32,6 +32,12 @@ field-test escrow first and collection later.
 
 Code: `backend/services/freightPayment.js`.
 
+**Extra charges** (detention, lumper, cancelled-truck fee) follow the same two routes, without the 48-hour window:
+when the shipper approves, the saved card is charged and Stripe pays the carrier's account directly; a factored
+carrier's charge is collected by the platform and owed to the factor. With Stripe on, an approved charge is never
+paid out before the shipper's money is in. Card charging stays off until `ENABLE_ACCESSORIAL_COLLECTION=true`
+(and `ENABLE_TONU_COLLECTION=true` for the cancelled-truck fee). Code: `backend/services/accessorialPayment.js`.
+
 **Check these against Stripe test mode before real money** (they follow Stripe's documented API but have only
 run against a mock):
 - [ ] A manual-capture PaymentIntent with `transfer_data.destination` and `application_fee_amount` is accepted
@@ -122,7 +128,7 @@ ENABLE_ACCESSORIAL_COLLECTION=true
 - FMCSA broker authority / BMC-84 bond status. On the direct route the platform takes a fee but does not hold
   the freight money; ask counsel whether that changes the answer.
 - Money-transmitter / escrow-agent licensing per operating state. It still matters for platform-collected
-  payments (factored carriers) and for extra charges, which the platform collects before paying the carrier.
+  payments and extra charges of factored carriers, which the platform collects and owes to the factor.
 - The accessorial mandate wording (off-session MIT authorization).
 
 ## Go-live (live mode)

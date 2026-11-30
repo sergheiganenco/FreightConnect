@@ -138,26 +138,21 @@ module.exports = (router, shared) => {
       // admin confirms (PUT .../confirm-unverified). settleAccessorialCharge and the collector enforce this too.
       const heldForReview = !isAutoPayable(charge);
 
-      // Path B — for system detention, COLLECT from the shipper off-session
-      // before settling to the carrier. Falls back to accrual (Path A) when
-      // Stripe / saved card / mandate aren't available.
-      //
-      // GATED behind ENABLE_ACCESSORIAL_COLLECTION so that configuring Stripe
-      // (e.g. to field-test escrow) does NOT auto-enable off-session shipper
-      // collection. Keep it false until the flow has been field-tested; until
-      // then approval settles via Path A (accrual) exactly as today.
+      // Collect the approved charge from the shipper's saved card before anything is paid out.
+      // Off until ENABLE_ACCESSORIAL_COLLECTION is set, so turning Stripe on does not by itself start charging
+      // cards for extra charges. With Stripe on and collection off, an approved charge waits unpaid.
       const collectionEnabled = process.env.ENABLE_ACCESSORIAL_COLLECTION === 'true';
       let collect = null;
       // A charge whose dwell position was not authenticated (link-token fix / manual check-in) is never auto-collected.
-      if (collectionEnabled && charge.source === 'system_detention' && !heldForReview) {
+      if (collectionEnabled && !heldForReview) {
         try {
           collect = await accessorialPayment.collectAccessorialFromShipper(load._id, charge._id);
         } catch (e) {
           console.error('[accessorial collect] error:', e.message);
           collect = { ok: false, code: 'error', error: e.message };
         }
-        // A genuine card failure (declined, etc.) → keep the charge pending and
-        // surface to the shipper. Missing Stripe/card/mandate falls back to Path A.
+        // A card failure (declined, etc.) keeps the charge pending and is shown to the shipper.
+        // No card or no mandate: the approval is recorded and the charge waits unpaid.
         if (collect && collect.ok === false && !collect.requiresAction &&
             !['stripe_unavailable', 'no_payment_method', 'no_mandate'].includes(collect.code)) {
           return res.status(402).json({ error: collect.error || 'Shipper payment failed', code: collect.code });
@@ -175,14 +170,8 @@ module.exports = (router, shared) => {
           amountCentsApproved: charge.amountCents,
           evidenceHashShown: charge.evidenceHash,
         };
-        if (collect && collect.requiresAction) {
-          charge.shipperPaymentStatus = 'requires_action';
-          charge.shipperPaymentIntentId = collect.paymentIntentId || null;
-        } else if (collect && collect.ok) {
-          charge.shipperPaymentStatus = 'collected';
-          charge.shipperPaymentIntentId = collect.paymentIntentId || null;
-        }
       }
+      accessorialPayment.recordCollection(charge, collect);
       await load.save();
 
       if (heldForReview) {
@@ -207,8 +196,7 @@ module.exports = (router, shared) => {
         return res.json({ charge, requiresAction: true, clientSecret: collect.clientSecret });
       }
 
-      // Settle the payout to the carrier (Path B: funded by the collection above;
-      // Path A fallback: from platform float when collection wasn't possible).
+      // Pay the carrier. With payments on this does nothing until the shipper's money is in.
       try {
         const r = await accessorialPayment.settleAccessorialCharge(load._id, req.params.chargeId);
         if (r && r.error) console.warn('[accessorial settle]', r.error);
@@ -266,16 +254,10 @@ module.exports = (router, shared) => {
             !['stripe_unavailable', 'no_payment_method', 'no_mandate'].includes(collect.code)) {
           return res.status(402).json({ error: collect.error || 'Shipper payment failed', code: collect.code });
         }
+        accessorialPayment.recordCollection(charge, collect);
+        await load.save();
         if (collect && collect.requiresAction) {
-          charge.shipperPaymentStatus = 'requires_action';
-          charge.shipperPaymentIntentId = collect.paymentIntentId || null;
-          await load.save();
           return res.json({ charge, requiresAction: true, clientSecret: collect.clientSecret });
-        }
-        if (collect && collect.ok) {
-          charge.shipperPaymentStatus = 'collected';
-          charge.shipperPaymentIntentId = collect.paymentIntentId || null;
-          await load.save();
         }
       }
       let settled = null;

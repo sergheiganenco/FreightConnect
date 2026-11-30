@@ -14,8 +14,8 @@ const ledgerService = require('./ledgerService');
 const { HOLD_HOURS, startHoldWindow } = require('./freightPayment');
 
 /**
- * Path B — an off-session accessorial (detention) collection succeeded. Mark the
- * charge collected and settle it to the carrier (funded by the collection).
+ * The shipper's card was charged for an extra charge (after completing authentication).
+ * Mark it collected and pay whoever is owed.
  */
 async function handleAccessorialCollected(pi) {
   const { loadId, chargeId } = pi.metadata || {};
@@ -25,8 +25,8 @@ async function handleAccessorialCollected(pi) {
   const charge = load.accessorialCharges.id(chargeId);
   if (!charge) return;
   if (charge.shipperPaymentStatus !== 'collected') {
-    charge.shipperPaymentStatus = 'collected';
-    charge.shipperPaymentIntentId = pi.id;
+    const route = pi.transfer_data && pi.transfer_data.destination ? 'direct' : 'platform';
+    require('./accessorialPayment').recordCollection(charge, { ok: true, paymentIntentId: pi.id, route });
     await load.save();
   }
   // Settle to the carrier. settleAccessorialCharge requires status 'approved' and is idempotent.
@@ -37,7 +37,7 @@ async function handleAccessorialCollected(pi) {
   }
 }
 
-/** Path B — an off-session accessorial collection failed. Flag + notify. */
+/** Charging the shipper's card for an extra charge failed. Flag + notify. */
 async function handleAccessorialFailed(pi) {
   const { loadId, chargeId } = pi.metadata || {};
   if (!loadId || !chargeId) return;

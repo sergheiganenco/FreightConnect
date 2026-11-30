@@ -9,6 +9,7 @@
  * The carrier is paid ONLY from money actually collected: never from the platform's own balance.
  */
 const Load = require('../models/Load');
+const accessorialPayment = require('./accessorialPayment');
 
 async function recordAndCollectTonu({ loadId, amountCents, cancelledBy }) {
   const load = await Load.findById(loadId);
@@ -28,14 +29,11 @@ async function recordAndCollectTonu({ loadId, amountCents, cancelledBy }) {
   if (process.env.ENABLE_TONU_COLLECTION !== 'true') return { ...out, reason: 'collection_off' };
 
   let collect;
-  try { collect = await require('./accessorialPayment').collectAccessorialFromShipper(load._id, charge._id); }
+  try { collect = await accessorialPayment.collectAccessorialFromShipper(load._id, charge._id); }
   catch (e) { collect = { ok: false, code: 'error' }; }
+  accessorialPayment.recordCollection(charge, collect);
   if (!collect || !collect.ok) {
-    if (collect && collect.paymentIntentId) {
-      charge.shipperPaymentStatus = collect.requiresAction ? 'requires_action' : 'failed';
-      charge.shipperPaymentIntentId = collect.paymentIntentId;
-      await load.save();
-    }
+    if (collect && collect.paymentIntentId) await load.save();
     return { ...out, reason: (collect && (collect.requiresAction ? 'requires_action' : collect.code)) || 'error' };
   }
 
@@ -43,10 +41,8 @@ async function recordAndCollectTonu({ loadId, amountCents, cancelledBy }) {
   charge.status = 'approved';
   charge.approvedBy = cancelledBy;
   charge.approvedAt = new Date();
-  charge.shipperPaymentStatus = 'collected';
-  charge.shipperPaymentIntentId = collect.paymentIntentId || null;
   await load.save();
-  const settle = await require('./accessorialPayment').settleAccessorialCharge(load._id, charge._id);
+  const settle = await accessorialPayment.settleAccessorialCharge(load._id, charge._id);
   return { ...out, collected: true, paidToCarrier: !!(settle && settle.ok && !settle.redirectedToFactor && !settle.held), settle };
 }
 

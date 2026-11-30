@@ -1,6 +1,11 @@
 /**
  * Extra charges on a load (detention, lumper, cancelled-truck fee): collecting an approved charge from
  * the shipper's saved card, and paying it to the carrier (or owing it to the factor under a notice).
+ *
+ * Like the freight payment (freightPayment.js), a charge is collected 'direct' when the carrier may be paid:
+ * Stripe sends the money to the carrier's own account and the platform never holds it. It is collected to the
+ * 'platform' only when a factoring notice is on file or the carrier has no payout account yet.
+ * With payments on, nothing is paid or owed out before the shipper's money is in.
  */
 const getStripe = require('./stripeClient');
 const ledgerService = require('./ledgerService');
@@ -10,28 +15,37 @@ const { notifyAdmins } = require('../utils/notifyUser');
 const Load = require('../models/Load');
 const User = require('../models/User');
 
+/** Where a collection goes: the carrier's own Stripe account when the carrier may be paid, else null (platform). */
+async function directDestination(carrierId) {
+  try {
+    if ((await resolvePayee(carrierId)).payTo !== 'carrier') return null;
+    const carrier = await User.findById(carrierId).select('stripe.connectAccountId');
+    return (carrier && carrier.stripe && carrier.stripe.connectAccountId) || null;
+  } catch (e) {
+    return null; // unsure who is owed: collect to the platform, where settle holds it
+  }
+}
+
 /**
- * Path B — collect an approved accessorial (e.g. detention) from the shipper
- * OFF-SESSION (Merchant-Initiated Transaction) against their saved card.
+ * Collect an approved charge from the shipper's saved card, off-session.
+ * Changes nothing on the charge: the caller stores the outcome with recordCollection().
  *
- * Does NOT mutate the charge — pure orchestration; the caller persists the
- * returned status. Stripe is injectable for testing.
+ * Not collected, with a code the caller can act on:
+ *   stripe_unavailable (payments off), no_payment_method, no_mandate, held_for_review, card_error.
  *
- * Preconditions (else a non-ok code the caller can fall back on):
- *   - Stripe configured           → else { code: 'stripe_unavailable' }
- *   - shipper customer + saved PM  → else { code: 'no_payment_method' }
- *   - shipper accepted the mandate → else { code: 'no_mandate' }
- *
- * @returns {Promise<{ ok, requiresAction?, status?, clientSecret?, paymentIntentId?, code?, error?, declineCode? }>}
+ * @returns {Promise<{ ok, route?, requiresAction?, status?, clientSecret?, paymentIntentId?, code?, error?, declineCode? }>}
  */
 async function collectAccessorialFromShipper(loadId, chargeId, stripeClient) {
   const stripe = stripeClient || getStripe();
   if (!stripe) return { ok: false, code: 'stripe_unavailable' };
 
-  const load = await Load.findById(loadId).select('postedBy accessorialCharges');
+  const load = await Load.findById(loadId).select('postedBy acceptedBy accessorialCharges');
   if (!load) return { ok: false, code: 'not_found', error: 'Load not found' };
   const charge = load.accessorialCharges.id(chargeId);
   if (!charge) return { ok: false, code: 'not_found', error: 'Charge not found' };
+  if (charge.shipperPaymentStatus === 'collected') {
+    return { ok: true, status: 'collected', paymentIntentId: charge.shipperPaymentIntentId, route: charge.shipperPaymentRoute };
+  }
   // Unverified / legacy (null) detention is never auto-collected; it waits for admin confirmation.
   if (!billing.isAutoPayable(charge)) {
     return { ok: false, code: 'held_for_review', error: 'Charge is awaiting manual review: location not verified' };
@@ -45,6 +59,10 @@ async function collectAccessorialFromShipper(loadId, chargeId, stripeClient) {
   if (!customerId || !pmId) return { ok: false, code: 'no_payment_method' };
   if (!mandateAt) return { ok: false, code: 'no_mandate' };
 
+  // A retry keeps the route of the first attempt, so it reuses that attempt's payment instead of making a second.
+  const destination = charge.shipperPaymentRoute === 'platform' ? null : await directDestination(load.acceptedBy);
+  const route = destination ? 'direct' : 'platform';
+
   try {
     const intent = await stripe.paymentIntents.create({
       amount: charge.amountCents,
@@ -55,29 +73,61 @@ async function collectAccessorialFromShipper(loadId, chargeId, stripeClient) {
       confirm: true,
       description: `FREIGHT ${String(charge.type).toUpperCase()}`,
       metadata: { loadId: String(load._id), chargeId: String(chargeId), type: 'accessorial_collect' },
-    }, { idempotencyKey: `accessorial_collect_${chargeId}` });
+      ...(destination ? { transfer_data: { destination } } : {}),
+    }, { idempotencyKey: `accessorial_collect_${chargeId}${destination ? '_direct' : ''}` });
 
     if (intent.status === 'succeeded') {
-      return { ok: true, status: 'collected', paymentIntentId: intent.id };
+      return { ok: true, route, status: 'collected', paymentIntentId: intent.id };
     }
     if (intent.status === 'requires_action') {
-      return { ok: false, requiresAction: true, status: 'requires_action', clientSecret: intent.client_secret, paymentIntentId: intent.id };
+      return { ok: false, route, requiresAction: true, status: 'requires_action', clientSecret: intent.client_secret, paymentIntentId: intent.id };
     }
-    return { ok: false, code: 'unexpected_status', status: 'failed', error: `Unexpected payment status: ${intent.status}`, paymentIntentId: intent.id };
+    return { ok: false, route, code: 'unexpected_status', status: 'failed', error: `Unexpected payment status: ${intent.status}`, paymentIntentId: intent.id };
   } catch (err) {
     // Off-session SCA surfaces as a thrown error with the PI attached.
     if (err && err.code === 'authentication_required' && err.raw && err.raw.payment_intent) {
       const pi = err.raw.payment_intent;
-      return { ok: false, requiresAction: true, status: 'requires_action', clientSecret: pi.client_secret, paymentIntentId: pi.id };
+      return { ok: false, route, requiresAction: true, status: 'requires_action', clientSecret: pi.client_secret, paymentIntentId: pi.id };
     }
     return { ok: false, code: 'card_error', status: 'failed', error: err.message, declineCode: err.decline_code };
   }
 }
 
+/** Store a collection attempt's outcome on the charge. The caller saves the load. */
+function recordCollection(charge, collect) {
+  if (!collect || !collect.paymentIntentId) return;
+  charge.shipperPaymentStatus = collect.ok ? 'collected' : collect.requiresAction ? 'requires_action' : 'failed';
+  charge.shipperPaymentIntentId = collect.paymentIntentId;
+  if (collect.route) charge.shipperPaymentRoute = collect.route;
+}
+
+/** Mark the charge paid to the carrier and write the ledger line. A ledger failure never undoes the payment. */
+async function markPaid(load, charge, stripeRef) {
+  charge.status = 'paid';
+  charge.paidAt = new Date();
+  await load.save();
+  try {
+    await ledgerService.record({
+      transactionId: 'accessorial_' + charge._id,
+      loadId: load._id,
+      entryType: 'accessorial_settle',
+      amountCents: charge.amountCents,
+      debitAccount: 'accessorial_payable',
+      creditAccount: 'carrier_payable',
+      description: `Accessorial (${charge.type}) settled for Load ${load._id}`,
+      stripeRef: stripeRef || null,
+    });
+  } catch (e) {
+    console.error('[settleAccessorialCharge] ledger record failed:', e.message);
+  }
+}
+
 /**
- * Settle (pay out) an approved accessorial charge to the carrier.
- * For simplicity, creates a Stripe transfer to the carrier's connect account.
- * Returns { ok, transferId, error }.
+ * Pay an approved charge to whoever is owed it. Runs once per charge.
+ *   collected direct      → Stripe already paid the carrier; the charge is marked paid
+ *   collected to platform → transfer to the carrier, or owed to the factor / held under a notice
+ *   payments off          → recorded as paid; the money moves outside the app
+ * Returns { ok, direct?, transferId?, redirectedToFactor?, held?, code?, error? }.
  */
 async function settleAccessorialCharge(loadId, chargeId) {
   try {
@@ -91,10 +141,21 @@ async function settleAccessorialCharge(loadId, chargeId) {
     if (!billing.isAutoPayable(charge)) return { ok: false, held: true, error: 'Charge is awaiting manual review: location not verified' };
     if (!(await billing.chargeEventBillable(load, charge))) return { ok: false, error: 'Dwell event is cancelled or belongs to an earlier booking' };
 
-    // Idempotency: guard against double-paying the same accessorial charge.
-    // If already processed, return without transferring again.
+    const stripe = getStripe();
+    const collected = charge.shipperPaymentStatus === 'collected';
+    // The platform never fronts a charge: with payments on, the shipper's money comes in first.
+    if (stripe && !collected) {
+      return { ok: false, code: 'not_collected', error: 'Nothing has been collected from the shipper yet, so nothing was sent.' };
+    }
+
+    // Once only: a charge is never paid twice.
     const alreadyProcessed = await ledgerService.markProcessedOnce('accessorial_' + chargeId, 'accessorial_settle');
     if (alreadyProcessed) return { ok: true, alreadySettled: true };
+
+    if (collected && charge.shipperPaymentRoute === 'direct') {
+      await markPaid(load, charge, charge.shipperPaymentIntentId);
+      return { ok: true, direct: true };
+    }
 
     // UCC §9-406 (see factoringPaymentRouter.js): if a factoring Notice of
     // Assignment is on file, the carrier's earnings (including accessorials)
@@ -107,7 +168,7 @@ async function settleAccessorialCharge(loadId, chargeId) {
       payee = { payTo: 'hold', reason: 'Could not resolve factoring status — held for safety' };
     }
 
-    // ── Path B: active verified NOA → owe the factor, do NOT pay carrier ──
+    // Active verified notice: owed to the factor, never paid to the carrier.
     // Charge stays 'approved' (NOT 'paid'); it is owed to the factor and
     // settled out-of-band via AP.
     if (payee.payTo === 'factor') {
@@ -127,8 +188,6 @@ async function settleAccessorialCharge(loadId, chargeId) {
       } catch (e) {
         console.error('[settleAccessorialCharge] ledger factor_remit record failed:', e.message);
       }
-      charge.note = `Redirected to factor "${factorName}" per NOA (§9-406) — pay out-of-band, not carrier.`;
-      await load.save();
       await notifyAdmins({
         type: 'factoring:remit_due',
         title: 'Factor remittance due (accessorial)',
@@ -139,7 +198,7 @@ async function settleAccessorialCharge(loadId, chargeId) {
       return { ok: true, redirectedToFactor: true };
     }
 
-    // ── Path C: hold (pending NOA, competing claims, or resolver failure) ──
+    // Hold: a pending notice, competing claims, or the factoring check failed.
     if (payee.payTo === 'hold') {
       try {
         await ledgerService.record({
@@ -165,53 +224,30 @@ async function settleAccessorialCharge(loadId, chargeId) {
       return { ok: true, held: true, reason: payee.reason };
     }
 
-    // ── Path A: no NOA → normal carrier settlement (prior behavior) ──
+    // No notice: pay the carrier from the money the platform collected.
     let transferId;
-    const stripe = getStripe();
     if (stripe) {
       const carrier = await User.findById(load.acceptedBy).select('stripe');
-      if (carrier?.stripe?.connectAccountId) {
-        const transfer = await stripe.transfers.create({
-          amount: charge.amountCents,
-          currency: 'usd',
-          destination: carrier.stripe.connectAccountId,
-          transfer_group: `load_${load._id}`,
-          metadata: { loadId: String(load._id), accessorialType: charge.type },
-        });
-        transferId = transfer.id;
-      }
-      // Payments are on but nothing was sent (the carrier has no payout account yet): the charge is NOT paid.
-      // Release the once-only claim so it can be settled when the carrier finishes payout setup.
-      if (!transferId) {
+      if (!carrier?.stripe?.connectAccountId) {
+        // Nothing sent, so the charge is NOT paid. Release the once-only claim so it can be settled when the
+        // carrier finishes payout setup.
         try { await ledgerService.unmarkProcessed('accessorial_' + chargeId); } catch (_) { /* retried later */ }
         return { ok: false, error: 'The carrier has no payout account yet, so nothing was sent.' };
       }
+      const transfer = await stripe.transfers.create({
+        amount: charge.amountCents,
+        currency: 'usd',
+        destination: carrier.stripe.connectAccountId,
+        transfer_group: `load_${load._id}`,
+        metadata: { loadId: String(load._id), accessorialType: charge.type },
+      }, { idempotencyKey: `accessorial_payout_${chargeId}` });
+      transferId = transfer.id;
     }
-    charge.status = 'paid';
-    charge.paidAt = new Date();
-    await load.save();
-
-    // Ledger: accessorial payable is settled to the carrier. Never let a ledger
-    // failure undo the actual transfer/state change above.
-    try {
-      await ledgerService.record({
-        transactionId: 'accessorial_' + chargeId,
-        loadId: load._id,
-        entryType: 'accessorial_settle',
-        amountCents: charge.amountCents,
-        debitAccount: 'accessorial_payable',
-        creditAccount: 'carrier_payable',
-        description: `Accessorial (${charge.type}) settled for Load ${load._id}`,
-        stripeRef: transferId || null,
-      });
-    } catch (e) {
-      console.error('[settleAccessorialCharge] ledger record failed:', e.message);
-    }
-
+    await markPaid(load, charge, transferId);
     return { ok: true, transferId };
   } catch (err) {
     return { ok: false, error: err.message };
   }
 }
 
-module.exports = { collectAccessorialFromShipper, settleAccessorialCharge };
+module.exports = { collectAccessorialFromShipper, recordCollection, settleAccessorialCharge };

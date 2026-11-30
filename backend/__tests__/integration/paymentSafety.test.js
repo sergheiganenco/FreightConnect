@@ -148,17 +148,44 @@ describe('cancelled-truck fee', () => {
     expect(mockStripe.transfers.create).not.toHaveBeenCalled();
     expect((await desk.collectCases({})).some((c) => c.kind === 'payout' && /Collected fee not paid/.test(c.title))).toBe(true); // visible, not silent
 
-    // collected and paid
+    // collected straight into the carrier's own account: paid, and the platform never held the money
     const ok = await scene('cancelled');
     await withCard(ok.shipper);
     await User.updateOne({ _id: ok.carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_1' } });
     mockStripe.paymentIntents.create.mockResolvedValueOnce({ id: 'pi_tonu_2', status: 'succeeded' });
     await cancel(ok.load, ok.shipper);
-    expect(await tonuOf(ok.load)).toMatchObject({ status: 'paid', shipperPaymentStatus: 'collected' });
-    expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1);
-    expect(mockStripe.transfers.create.mock.calls[0][0]).toMatchObject({ amount: 25000, destination: 'acct_1' });
+    expect(await tonuOf(ok.load)).toMatchObject({ status: 'paid', shipperPaymentStatus: 'collected', shipperPaymentRoute: 'direct' });
+    expect(mockStripe.transfers.create).not.toHaveBeenCalled();
     const [args] = mockStripe.paymentIntents.create.mock.calls.at(-1);
-    expect(args).toMatchObject({ amount: 25000, off_session: true, customer: 'cus_1' });
+    expect(args).toMatchObject({ amount: 25000, off_session: true, customer: 'cus_1', transfer_data: { destination: 'acct_1' } });
+  });
+
+  test('a factored carrier is never paid direct: the platform collects and the fee is owed to the factor', async () => {
+    process.env.ENABLE_TONU_COLLECTION = 'true';
+    const { shipper, carrier, load } = await scene('cancelled');
+    await withCard(shipper);
+    await User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_1' } });
+    await require('../../models/FactoringAssignment').create({ carrier: carrier._id, factorCompanyName: 'Apex Capital', status: 'active' });
+    mockStripe.paymentIntents.create.mockResolvedValueOnce({ id: 'pi_tonu_3', status: 'succeeded' });
+    await cancel(load, shipper);
+    expect(mockStripe.paymentIntents.create.mock.calls.at(-1)[0].transfer_data).toBeUndefined();
+    expect(mockStripe.transfers.create).not.toHaveBeenCalled();
+    expect(await tonuOf(load)).toMatchObject({ status: 'approved', shipperPaymentRoute: 'platform' });
+    const owed = await require('../../models/LedgerEntry').findOne({ loadId: load._id, entryType: 'factor_remit' });
+    expect(owed.description).toMatch(/Apex Capital/);
+  });
+
+  test('payments on: an approved charge is never paid out before the shipper has paid it', async () => {
+    const { shipper, carrier, load } = await scene('in_escrow');
+    await User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_1' } });
+    await Load.updateOne({ _id: load._id }, { $push: { accessorialCharges: { type: 'lumper', amountCents: 9000, status: 'pending', requestedBy: carrier._id } } });
+    const chargeId = (await Load.findById(load._id)).accessorialCharges[0]._id;
+    const r = await request(app).put(`/api/loads/${load._id}/accessorials/${chargeId}/approve`).set('Authorization', `Bearer ${generateToken(shipper)}`).send({});
+    expect(r.status).toBe(200);
+    expect((await Load.findById(load._id)).accessorialCharges[0].status).toBe('approved'); // approved, not paid
+    expect(mockStripe.transfers.create).not.toHaveBeenCalled();
+    const settle = await require('../../services/accessorialPayment').settleAccessorialCharge(load._id, chargeId);
+    expect(settle).toMatchObject({ ok: false, code: 'not_collected' });
   });
 
   test('no fee when the carrier cancels, or when the load was never booked', async () => {
