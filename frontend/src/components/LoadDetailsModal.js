@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Modal, Paper, Typography, Button, Stack, DialogActions, Box,
   Divider, TextField, Chip, CircularProgress, Collapse, Alert,
-  Tooltip, InputAdornment, Select, MenuItem, FormControl, InputLabel,
+  Tooltip, InputAdornment,
   Dialog, DialogTitle, DialogContent,
 } from '@mui/material';
 import { MapContainer, TileLayer, Marker, Polyline, Popup } from 'react-leaflet';
@@ -16,7 +16,6 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import PaymentIcon from '@mui/icons-material/Payment';
 import LockIcon from '@mui/icons-material/Lock';
 import ReceiptIcon from '@mui/icons-material/Receipt';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import StarIcon from '@mui/icons-material/Star';
 import EditIcon from '@mui/icons-material/Edit';
 import { useNavigate } from 'react-router-dom';
@@ -36,54 +35,15 @@ import PickupWindowPanel from '../features/shared/PickupWindowPanel';
 import LoadEvidencePanel from '../features/shared/LoadEvidencePanel';
 import ReputationBadges from './ReputationBadges';
 import PriceBreakdown from '../features/shared/PriceBreakdown';
+import OperationsSection from './loadDetails/OperationsSection';
+import ExceptionsSection from './loadDetails/ExceptionsSection';
+import DisputeSection from './loadDetails/DisputeSection';
 import {
-  brand, status as ST, semantic, severity as SEV, exceptionStatus as EXC_ST,
+  brand, status as ST, semantic,
   bidStatus as BID_ST, surface, text as T, shadow, tint, darkFieldSx, gradient,
 } from '../theme/tokens';
 
-const EXCEPTION_TYPES = [
-  { value: 'dispute',        label: 'Dispute' },
-  { value: 'delay',          label: 'Delay' },
-  { value: 'cargo_damage',   label: 'Cargo Damage' },
-  { value: 'missed_pickup',  label: 'Missed Pickup' },
-  { value: 'overcharge',     label: 'Overcharge' },
-  { value: 'breakdown',      label: 'Breakdown (carrier)' },
-  { value: 'accident',       label: 'Accident (carrier)' },
-  { value: 'other',          label: 'Other' },
-];
-const EXCEPTION_SEVERITIES = [
-  { value: 'low',      label: 'Low' },
-  { value: 'medium',   label: 'Medium' },
-  { value: 'high',     label: 'High' },
-  { value: 'critical', label: 'Critical' },
-];
 const CONFIDENCE_COLOR = { high: semantic.success, medium: semantic.warning, low: semantic.muted, none: '#475569' };
-
-// Dispute types must match the Load.disputeType enum on the backend.
-const DISPUTE_TYPES = [
-  { value: 'cargo_damage',           label: 'Cargo Damage' },
-  { value: 'short_delivery',         label: 'Short Delivery' },
-  { value: 'overcharge',             label: 'Overcharge' },
-  { value: 'freight_misdescription', label: 'Freight Misdescription' },
-  { value: 'payment',                label: 'Payment Issue' },
-  { value: 'service',                label: 'Service Issue' },
-  { value: 'general',                label: 'Other / General' },
-];
-
-// Detention is NOT carrier-requestable — it is auto-documented from facility
-// dwell (see backend detentionBillingService). Carriers request the rest.
-const ACCESSORIAL_TYPES = [
-  { value: 'lumper',    label: 'Lumper' },
-  { value: 'tonu',      label: 'TONU' },
-  { value: 'layover',   label: 'Layover' },
-  { value: 'other',     label: 'Other' },
-];
-const REDELIVERY_REASONS = [
-  { value: 'receiver_closed',    label: 'Receiver Closed' },
-  { value: 'missed_appointment', label: 'Missed Appointment' },
-  { value: 'refused',            label: 'Refused' },
-];
-const ACC_STATUS_COLOR = { pending: semantic.warning, approved: semantic.success, rejected: semantic.error };
 
 const TRUCK_ICON = new L.Icon({
   iconUrl: 'https://cdn-icons-png.flaticon.com/512/1086/1086933.png',
@@ -187,54 +147,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
     return () => { if (socket) socket.off('carrierLocationUpdate', handler); };
   }, [loadState._id, loadState.status]);
 
-  // ── Exception state ─────────────────────────────────────────────
-  const [exceptions, setExceptions] = useState([]);
-  const [showExceptions, setShowExceptions] = useState(false);
-  const [showExcForm, setShowExcForm] = useState(false);
-  const [excType, setExcType] = useState('dispute');
-  const [excSeverity, setExcSeverity] = useState('medium');
-  const [excTitle, setExcTitle] = useState('');
-  const [excDesc, setExcDesc] = useState('');
-  const [excClaim, setExcClaim] = useState('');
-  const [excSaving, setExcSaving] = useState(false);
-  const [excError, setExcError] = useState('');
-
-  // ── Dispute state ───────────────────────────────────────────────
-  const [showDisputeForm, setShowDisputeForm] = useState(false);
-  const [dispType, setDispType] = useState('cargo_damage');
-  const [dispReason, setDispReason] = useState('');
-  const [dispClaim, setDispClaim] = useState('');
-  const [dispFiles, setDispFiles] = useState([]);
-  const [dispSaving, setDispSaving] = useState(false);
-  const [dispError, setDispError] = useState('');
-
-  // ── Driver assignment state ─────────────────────────────────────
-  const [drivers, setDrivers] = useState([]);
-  const [selectedDriver, setSelectedDriver] = useState('');
-  const [assigningDriver, setAssigningDriver] = useState(false);
-
-  // ── Accessorial state ───────────────────────────────────────────
-  const [accType, setAccType] = useState('lumper');
-  const [accAmount, setAccAmount] = useState('');
-  const [accDesc, setAccDesc] = useState('');
-  const [accSaving, setAccSaving] = useState(false);
-  const [accBusyId, setAccBusyId] = useState(null);
-  const [opError, setOpError] = useState('');
-
-  // ── Reconsignment dialog state ──────────────────────────────────
-  const [showReconForm, setShowReconForm] = useState(false);
-  const [reconDest, setReconDest] = useState('');
-  const [reconReason, setReconReason] = useState('');
-  const [reconFee, setReconFee] = useState('');
-  const [reconSaving, setReconSaving] = useState(false);
-
-  // ── Redelivery dialog state ─────────────────────────────────────
-  const [showRedeliverForm, setShowRedeliverForm] = useState(false);
-  const [redelivReason, setRedelivReason] = useState('receiver_closed');
-  const [redelivWhen, setRedelivWhen] = useState('');
-  const [redelivFee, setRedelivFee] = useState('');
-  const [redelivSaving, setRedelivSaving] = useState(false);
-
   // ── Real-time status ────────────────────────────────────────────
   useEffect(() => {
     const handler = ({ loadId, status }) => {
@@ -309,82 +221,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
 
   useEffect(() => { fetchBids(); }, [fetchBids]);
 
-  // ── Fetch exceptions for this load ─────────────────────────────
-  const fetchExceptions = useCallback(async () => {
-    try {
-      const { data } = await api.get(`/exceptions/load/${loadState._id}`);
-      setExceptions(Array.isArray(data) ? data : []);
-    } catch { /* non-critical */ }
-  }, [loadState._id]);
-
-  const canFileException = ['accepted', 'in-transit', 'delivered'].includes(loadState.status);
-
-  // Disputes: either party, on in-transit/delivered loads only (matches backend).
-  const canDispute = ['in-transit', 'delivered'].includes(loadState.status);
-
-  const handleFileDispute = async () => {
-    if (!dispReason.trim()) { setDispError('Please describe the issue.'); return; }
-    setDispSaving(true);
-    setDispError('');
-    try {
-      const claimCents = dispClaim ? Math.round(Number(dispClaim) * 100) : 0;
-      const { data } = await api.put(`/loads/${loadState._id}/dispute`, {
-        reason: dispReason.trim(),
-        type: dispType,
-        claimAmountCents: claimCents > 0 ? claimCents : undefined,
-      });
-      // Attach evidence files to the created Exception (non-fatal if it fails).
-      if (data?.exceptionId && dispFiles.length > 0) {
-        try {
-          const fd = new FormData();
-          dispFiles.forEach(f => fd.append('files', f));
-          await api.post(`/exceptions/${data.exceptionId}/evidence`, fd, {
-            headers: { 'Content-Type': 'multipart/form-data' },
-          });
-        } catch (_) { /* dispute already filed — evidence can be re-attached later */ }
-      }
-      setLoadState(p => ({ ...p, status: 'disputed', disputeReason: dispReason.trim(), disputeType: dispType }));
-      setShowDisputeForm(false);
-      setDispFiles([]);
-      setOk('Dispute filed. Escrow is frozen until an admin resolves it.');
-    } catch (err) {
-      setDispError(err.response?.data?.error || 'Failed to file dispute.');
-    }
-    setDispSaving(false);
-  };
-
-  useEffect(() => {
-    if (canFileException) fetchExceptions();
-  }, [canFileException, fetchExceptions]);
-
-  // ── File a new exception ────────────────────────────────────────
-  const handleFileException = async () => {
-    if (!excTitle.trim() || !excDesc.trim()) {
-      setExcError('Title and description are required.');
-      return;
-    }
-    setExcSaving(true);
-    setExcError('');
-    try {
-      await api.post('/exceptions', {
-        loadId: loadState._id,
-        type: excType,
-        severity: excSeverity,
-        title: excTitle.trim(),
-        description: excDesc.trim(),
-        claimAmount: excClaim ? Number(excClaim) : undefined,
-      });
-      setExcTitle(''); setExcDesc(''); setExcClaim('');
-      setShowExcForm(false);
-      setShowExceptions(true);
-      fetchExceptions();
-      setOk('Exception filed successfully. The other party and admins have been notified.');
-    } catch (err) {
-      setExcError(err.response?.data?.error || 'Failed to file exception');
-    }
-    setExcSaving(false);
-  };
-
   // ── Role flags ──────────────────────────────────────────────────
   const isOwner = userRole === 'shipper';
   const isCarrier = userRole === 'carrier';
@@ -398,156 +234,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
 
   // ── Operational: load this carrier's accepted load? ─────────────
   const isAssignedLoad = ['accepted', 'in-transit', 'delivered'].includes(loadState.status);
-  const accCharges = loadState.accessorialCharges || [];
 
-  // Fetch carrier's drivers (for driver assignment select)
-  useEffect(() => {
-    if (!isCarrier || !isAssignedLoad) return;
-    (async () => {
-      try {
-        const { data } = await api.get('/drivers');
-        const list = Array.isArray(data) ? data : (data.drivers || data.data || []);
-        setDrivers(list);
-      } catch { /* non-critical */ }
-    })();
-  }, [isCarrier, isAssignedLoad]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Assign driver ───────────────────────────────────────────────
-  const handleAssignDriver = async () => {
-    if (!selectedDriver) return;
-    setAssigningDriver(true);
-    setOpError('');
-    try {
-      const { data } = await api.put(`/loads/${loadState._id}/assign-driver`, { driverId: selectedDriver });
-      const drv = drivers.find((d) => (d._id || d.driverId) === selectedDriver);
-      setLoadState((p) => ({
-        ...p,
-        assignedDriverId: selectedDriver,
-        assignedDriverName: data?.assignedDriverName || drv?.name || p.assignedDriverName,
-      }));
-      setOk(data?.hosWarning ? `Driver assigned. ${data.hosWarning}` : 'Driver assigned.');
-    } catch (err) {
-      setOpError(err.response?.data?.error || 'Failed to assign driver.');
-    }
-    setAssigningDriver(false);
-  };
-
-  // ── Accessorials ────────────────────────────────────────────────
-  const handleRequestAccessorial = async () => {
-    const dollars = Number(accAmount);
-    if (!dollars || dollars <= 0) { setOpError('Enter a valid amount.'); return; }
-    setAccSaving(true);
-    setOpError('');
-    try {
-      const { data } = await api.post(`/loads/${loadState._id}/accessorials`, {
-        type: accType,
-        description: accDesc.trim(),
-        amountCents: Math.round(dollars * 100),
-      });
-      setLoadState((p) => ({ ...p, accessorialCharges: data?.accessorialCharges || data?.load?.accessorialCharges || [
-        ...(p.accessorialCharges || []),
-        { _id: data?.charge?._id || Math.random().toString(36), type: accType, description: accDesc.trim(), amountCents: Math.round(dollars * 100), status: 'pending' },
-      ] }));
-      setAccAmount(''); setAccDesc('');
-      setOk('Accessorial requested.');
-    } catch (err) {
-      setOpError(err.response?.data?.error || 'Failed to request accessorial.');
-    }
-    setAccSaving(false);
-  };
-
-  const updateChargeLocal = (chargeId, status) => {
-    setLoadState((p) => ({
-      ...p,
-      accessorialCharges: (p.accessorialCharges || []).map((c) =>
-        (c._id || c.id) === chargeId ? { ...c, status } : c),
-    }));
-  };
-
-  const handleApproveCharge = async (charge) => {
-    const chargeId = charge._id || charge.id;
-    setAccBusyId(chargeId);
-    setOpError('');
-    try {
-      // Detention is frozen: echo back the exact evidence hash we were shown so
-      // the server can reject a stale amount (the chargeback defense).
-      const body = charge.source === 'system_detention'
-        ? { evidenceHashShown: charge.evidenceHash }
-        : {};
-      const { data } = await api.put(`/loads/${loadState._id}/accessorials/${chargeId}/approve`, body);
-      updateChargeLocal(chargeId, 'approved');
-      // Path B: the off-session charge may need bank authentication (SCA).
-      setOk(data && data.requiresAction
-        ? 'Approved — your bank needs to verify this payment. Complete authentication to finish collecting it.'
-        : data && data.awaitingReview
-          ? data.message
-          : 'Charge approved.');
-    } catch (err) {
-      setOpError(err.response?.data?.error || 'Failed to approve charge.');
-    }
-    setAccBusyId(null);
-  };
-
-  const handleRejectCharge = async (chargeId) => {
-    setAccBusyId(chargeId);
-    setOpError('');
-    try {
-      await api.put(`/loads/${loadState._id}/accessorials/${chargeId}/reject`, { reason: 'Rejected by shipper' });
-      updateChargeLocal(chargeId, 'rejected');
-      setOk('Charge rejected.');
-    } catch (err) {
-      setOpError(err.response?.data?.error || 'Failed to reject charge.');
-    }
-    setAccBusyId(null);
-  };
-
-  // ── Reconsignment (shipper changes delivery destination) ────────
-  const handleReconsign = async () => {
-    if (!reconDest.trim()) { setOpError('Enter a new destination.'); return; }
-    setReconSaving(true);
-    setOpError('');
-    try {
-      const { data } = await api.put(`/loads/${loadState._id}/reconsign`, {
-        newDestination: reconDest.trim(),
-        reason: reconReason.trim(),
-        feeCents: reconFee ? Math.round(Number(reconFee) * 100) : 0,
-      });
-      setLoadState((p) => ({
-        ...p,
-        destination: reconDest.trim(),
-        reconsignment: data?.reconsignment || { newDestination: reconDest.trim(), reason: reconReason.trim(), feeCents: reconFee ? Math.round(Number(reconFee) * 100) : 0 },
-      }));
-      setShowReconForm(false);
-      setReconDest(''); setReconReason(''); setReconFee('');
-      setOk('Delivery reconsigned.');
-    } catch (err) {
-      setOpError(err.response?.data?.error || 'Failed to reconsign.');
-    }
-    setReconSaving(false);
-  };
-
-  // ── Redelivery ──────────────────────────────────────────────────
-  const handleRedeliver = async () => {
-    setRedelivSaving(true);
-    setOpError('');
-    try {
-      const { data } = await api.post(`/loads/${loadState._id}/redeliver`, {
-        reason: redelivReason,
-        rescheduledFor: redelivWhen || undefined,
-        feeCents: redelivFee ? Math.round(Number(redelivFee) * 100) : 0,
-      });
-      setLoadState((p) => ({
-        ...p,
-        redelivery: data?.redelivery || { ...(p.redelivery || {}), count: ((p.redelivery?.count || 0) + 1) },
-      }));
-      setShowRedeliverForm(false);
-      setRedelivWhen(''); setRedelivFee('');
-      setOk('Redelivery reported.');
-    } catch (err) {
-      setOpError(err.response?.data?.error || 'Failed to report redelivery.');
-    }
-    setRedelivSaving(false);
-  };
 
   // ── Carrier: place / update bid ─────────────────────────────────
   const handlePlaceBid = async () => {
@@ -1382,245 +1069,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           </Box>
         )}
 
-        {/* ── Operations: driver, accessorials, reconsign, redelivery ── */}
-        {isAssignedLoad && (
-          <Box mb={2}>
-            <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
-            <Typography variant="subtitle1" fontWeight={700} mb={1.5}>Operations</Typography>
-
-            {opError && <Alert severity="error" sx={{ mb: 1.5 }}>{opError}</Alert>}
-
-            {/* Driver assignment (carrier) */}
-            {isCarrier && (
-              <Box sx={{ p: 1.5, mb: 2, borderRadius: 2, bgcolor: surface.indigoTint, border: `1px solid ${surface.indigoBorder}` }}>
-                <Typography variant="body2" fontWeight={700} mb={1}>Driver Assignment</Typography>
-                {loadState.assignedDriverName && (
-                  <Typography variant="body2" sx={{ color: semantic.success, mb: 1 }}>
-                    Current: {loadState.assignedDriverName}
-                  </Typography>
-                )}
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
-                  <FormControl size="small" fullWidth sx={darkFieldSx}>
-                    <InputLabel>Select Driver</InputLabel>
-                    <Select value={selectedDriver} label="Select Driver" onChange={(e) => setSelectedDriver(e.target.value)}>
-                      {drivers.length === 0 && <MenuItem value="" disabled>No drivers on roster</MenuItem>}
-                      {drivers.map((d) => (
-                        <MenuItem key={d._id || d.driverId} value={d._id || d.driverId}>{d.name}</MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <Button
-                    variant="contained"
-                    onClick={handleAssignDriver}
-                    disabled={!selectedDriver || assigningDriver}
-                    sx={{ bgcolor: brand.indigo, borderRadius: 9999, fontWeight: 700, whiteSpace: 'nowrap', '&:hover': { bgcolor: '#5558e6' } }}
-                  >
-                    {assigningDriver ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Assign Driver'}
-                  </Button>
-                </Stack>
-              </Box>
-            )}
-
-            {/* Accessorials */}
-            <Box sx={{ p: 1.5, mb: 2, borderRadius: 2, bgcolor: surface.glassSubtle, border: `1px solid ${surface.glassBorder}` }}>
-              <Typography variant="body2" fontWeight={700} mb={1}>
-                Accessorial Charges {accCharges.length > 0 ? `(${accCharges.length})` : ''}
-              </Typography>
-
-              {/* Existing charges */}
-              {accCharges.length > 0 ? (
-                <Stack spacing={1} mb={isCarrier ? 1.5 : 0}>
-                  {accCharges.map((c) => {
-                    const cid = c._id || c.id;
-                    const cColor = ACC_STATUS_COLOR[c.status] || semantic.muted;
-                    return (
-                      <Box key={cid} sx={{ p: 1.25, borderRadius: 1.5, bgcolor: surface.glass, border: `1px solid ${surface.glassBorder}` }}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-                          <Box>
-                            <Typography variant="body2" fontWeight={700} sx={{ textTransform: 'capitalize' }}>
-                              {c.type} — ${((c.amountCents || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                            </Typography>
-                            {c.description && (
-                              <Typography variant="caption" sx={{ color: T.secondary }}>{c.description}</Typography>
-                            )}
-                            {c.source === 'system_detention' && c.locationVerified !== true && !c.adminConfirmedAt && c.status !== 'rejected' && (
-                              <Typography variant="caption" sx={{ color: T.muted, display: 'block', fontWeight: 700 }}>
-                                {c.status === 'pending'
-                                  ? 'Location not verified: even once approved, this charge waits for manual review before it is collected or paid.'
-                                  : 'Awaiting manual review: the location was not verified.'}
-                              </Typography>
-                            )}
-                            {c.source === 'system_detention' && c.evidence && (
-                              <Box sx={{ mt: 0.75, p: 1, borderRadius: 1, bgcolor: surface.glassSubtle, border: `1px dashed ${surface.glassBorder}` }}>
-                                <Typography variant="caption" sx={{ color: T.secondary, fontWeight: 700, display: 'block' }}>
-                                  Auto-documented from facility dwell
-                                </Typography>
-                                <Typography variant="caption" sx={{ color: T.muted, display: 'block' }}>
-                                  {c.evidence.facilityName ? `${c.evidence.facilityName} · ` : ''}
-                                  dwell {c.evidence.dwellMinutes}m · free {c.evidence.freeMinutes}m · detention {c.evidence.detentionMinutes}m @ ${(((c.evidence.detentionRateCents || 0)) / 100).toFixed(0)}/hr
-                                </Typography>
-                                {c.evidence.arrivedAt && (
-                                  <Typography variant="caption" sx={{ color: T.muted, display: 'block' }}>
-                                    Arrived {new Date(c.evidence.arrivedAt).toLocaleString()} → Departed {c.evidence.departedAt ? new Date(c.evidence.departedAt).toLocaleString() : '—'}
-                                  </Typography>
-                                )}
-                                {(c.evidence.dockInAt || c.evidence.dockOutAt) && (
-                                  <Typography variant="caption" sx={{ color: T.muted, display: 'block' }}>
-                                    Dock in {c.evidence.dockInAt ? new Date(c.evidence.dockInAt).toLocaleTimeString() : '—'} → out {c.evidence.dockOutAt ? new Date(c.evidence.dockOutAt).toLocaleTimeString() : '—'}
-                                  </Typography>
-                                )}
-                              </Box>
-                            )}
-                          </Box>
-                          <Stack direction="row" spacing={0.5} alignItems="center">
-                            <Chip label={c.status} size="small"
-                              sx={{ bgcolor: tint(cColor, 0.2), color: cColor, fontWeight: 700, fontSize: '0.65rem', textTransform: 'capitalize' }} />
-                            {isOwner && c.status === 'pending' && (
-                              <>
-                                <Button size="small" variant="contained"
-                                  disabled={accBusyId === cid}
-                                  onClick={() => handleApproveCharge(c)}
-                                  sx={{ bgcolor: semantic.success, color: '#000', fontWeight: 700, borderRadius: 9999, py: 0.25, minWidth: 0, px: 1.25, fontSize: '0.7rem' }}>
-                                  {accBusyId === cid ? <CircularProgress size={12} /> : 'Approve'}
-                                </Button>
-                                <Button size="small" variant="outlined" color="error"
-                                  disabled={accBusyId === cid}
-                                  onClick={() => handleRejectCharge(cid)}
-                                  sx={{ borderRadius: 9999, py: 0.25, minWidth: 0, px: 1.25, fontSize: '0.7rem' }}>
-                                  Reject
-                                </Button>
-                              </>
-                            )}
-                          </Stack>
-                        </Stack>
-                      </Box>
-                    );
-                  })}
-                </Stack>
-              ) : (
-                <Typography variant="caption" sx={{ color: T.muted, display: 'block', mb: isCarrier ? 1.5 : 0 }}>
-                  No accessorial charges yet.
-                </Typography>
-              )}
-
-              {/* Carrier: request form */}
-              {isCarrier && (
-                <Stack spacing={1.5} sx={{ p: 1.5, borderRadius: 2, bgcolor: surface.indigoTintLight, border: `1px solid ${surface.indigoBorderLight}` }}>
-                  <Typography variant="caption" fontWeight={700} sx={{ color: T.secondary }}>Request Accessorial</Typography>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                    <FormControl size="small" fullWidth sx={darkFieldSx}>
-                      <InputLabel>Type</InputLabel>
-                      <Select value={accType} label="Type" onChange={(e) => setAccType(e.target.value)}>
-                        {ACCESSORIAL_TYPES.map((t) => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
-                      </Select>
-                    </FormControl>
-                    <TextField
-                      size="small" label="Amount" type="number" value={accAmount}
-                      onChange={(e) => setAccAmount(e.target.value)}
-                      sx={{ ...darkFieldSx, width: { sm: 160 } }}
-                      InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-                    />
-                  </Stack>
-                  <TextField size="small" label="Description" fullWidth value={accDesc}
-                    onChange={(e) => setAccDesc(e.target.value)} sx={darkFieldSx} placeholder="e.g. unloading by lumper service at receiver"
-                    helperText={accType === 'lumper' ? 'First add a photo of the lumper receipt under Photos (kind: receipt). Each receipt backs one charge.' : undefined} />
-                  <Box>
-                    <Button variant="contained" onClick={handleRequestAccessorial} disabled={accSaving || !accAmount}
-                      sx={{ bgcolor: brand.indigo, borderRadius: 9999, fontWeight: 700, '&:hover': { bgcolor: '#5558e6' } }}>
-                      {accSaving ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Submit Request'}
-                    </Button>
-                  </Box>
-                </Stack>
-              )}
-            </Box>
-
-            {/* Reconsignment (shipper) */}
-            {isOwner && ['accepted', 'in-transit'].includes(loadState.status) && (
-              <Box sx={{ p: 1.5, mb: 2, borderRadius: 2, bgcolor: surface.glassSubtle, border: `1px solid ${surface.glassBorder}` }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" mb={showReconForm ? 1.5 : 0}>
-                  <Box>
-                    <Typography variant="body2" fontWeight={700}>Reconsignment</Typography>
-                    {loadState.reconsignment?.newDestination && (
-                      <Typography variant="caption" sx={{ color: semantic.warning }}>
-                        Changed to: {loadState.reconsignment.newDestination}
-                      </Typography>
-                    )}
-                  </Box>
-                  <Button size="small" variant={showReconForm ? 'outlined' : 'contained'}
-                    onClick={() => setShowReconForm((v) => !v)}
-                    sx={{ borderRadius: 9999, fontWeight: 700, fontSize: '0.75rem',
-                      bgcolor: showReconForm ? 'transparent' : brand.indigo,
-                      borderColor: brand.indigo, color: showReconForm ? brand.indigoLight : '#fff',
-                      '&:hover': { bgcolor: showReconForm ? surface.glassSubtle : '#5558e6' } }}>
-                    {showReconForm ? 'Cancel' : 'Change Delivery'}
-                  </Button>
-                </Stack>
-                <Collapse in={showReconForm}>
-                  <Stack spacing={1.5}>
-                    <TextField size="small" label="New Destination" fullWidth value={reconDest}
-                      onChange={(e) => setReconDest(e.target.value)} sx={darkFieldSx} placeholder="City, State" />
-                    <TextField size="small" label="Reason" fullWidth value={reconReason}
-                      onChange={(e) => setReconReason(e.target.value)} sx={darkFieldSx} />
-                    <TextField size="small" label="Fee (optional)" type="number" value={reconFee}
-                      onChange={(e) => setReconFee(e.target.value)} sx={darkFieldSx}
-                      InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }} />
-                    <Box>
-                      <Button variant="contained" onClick={handleReconsign} disabled={reconSaving || !reconDest.trim()}
-                        sx={{ bgcolor: brand.indigo, borderRadius: 9999, fontWeight: 700, '&:hover': { bgcolor: '#5558e6' } }}>
-                        {reconSaving ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Confirm Reconsignment'}
-                      </Button>
-                    </Box>
-                  </Stack>
-                </Collapse>
-              </Box>
-            )}
-
-            {/* Redelivery (carrier or shipper) */}
-            {['in-transit', 'delivered'].includes(loadState.status) && (
-              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: surface.glassSubtle, border: `1px solid ${surface.glassBorder}` }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" mb={showRedeliverForm ? 1.5 : 0}>
-                  <Box>
-                    <Typography variant="body2" fontWeight={700}>Redelivery</Typography>
-                    {loadState.redelivery?.count > 0 && (
-                      <Typography variant="caption" sx={{ color: semantic.orange }}>
-                        Redelivery attempts: {loadState.redelivery.count}
-                      </Typography>
-                    )}
-                  </Box>
-                  <Button size="small" variant={showRedeliverForm ? 'outlined' : 'contained'}
-                    onClick={() => setShowRedeliverForm((v) => !v)}
-                    sx={{ borderRadius: 9999, fontWeight: 700, fontSize: '0.75rem',
-                      bgcolor: showRedeliverForm ? 'transparent' : semantic.orange,
-                      borderColor: semantic.orange, color: showRedeliverForm ? semantic.orange : '#fff',
-                      '&:hover': { bgcolor: showRedeliverForm ? surface.glassSubtle : '#ea6c0d' } }}>
-                    {showRedeliverForm ? 'Cancel' : 'Report Redelivery'}
-                  </Button>
-                </Stack>
-                <Collapse in={showRedeliverForm}>
-                  <Stack spacing={1.5}>
-                    <FormControl size="small" fullWidth sx={darkFieldSx}>
-                      <InputLabel>Reason</InputLabel>
-                      <Select value={redelivReason} label="Reason" onChange={(e) => setRedelivReason(e.target.value)}>
-                        {REDELIVERY_REASONS.map((r) => <MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>)}
-                      </Select>
-                    </FormControl>
-                    <TextField size="small" label="Rescheduled For" type="datetime-local" value={redelivWhen}
-                      onChange={(e) => setRedelivWhen(e.target.value)} sx={darkFieldSx} InputLabelProps={{ shrink: true }} />
-                    <TextField size="small" label="Fee (optional)" type="number" value={redelivFee}
-                      onChange={(e) => setRedelivFee(e.target.value)} sx={darkFieldSx}
-                      InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }} />
-                    <Box>
-                      <Button variant="contained" onClick={handleRedeliver} disabled={redelivSaving}
-                        sx={{ bgcolor: semantic.orange, borderRadius: 9999, fontWeight: 700, '&:hover': { bgcolor: '#ea6c0d' } }}>
-                        {redelivSaving ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Submit Redelivery'}
-                      </Button>
-                    </Box>
-                  </Stack>
-                </Collapse>
-              </Box>
-            )}
-          </Box>
-        )}
+        <OperationsSection load={loadState} setLoad={setLoadState} userRole={userRole} onOk={setOk} />
 
         {/* ── Pickup no-show prediction ── */}
         {['carrier', 'shipper', 'admin'].includes(userRole) && (
@@ -1635,14 +1084,14 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
         {isAssignedLoad && ['carrier', 'shipper', 'admin'].includes(userRole) && localStorage.getItem('companyRole') !== 'driver' && (
           <Box sx={{ my: 2 }}>
             <Button size="small" variant="outlined" onClick={async () => {
-              setOpError('');
+              setError('');
               try {
                 const res = await api.get(`/documents/${loadState._id}/record/pdf`, { responseType: 'blob' });
                 const url = URL.createObjectURL(res.data);
                 const a = document.createElement('a');
                 a.href = url; a.download = `transaction-record-${String(loadState._id).slice(-8)}.pdf`; a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 10000);
-              } catch { setOpError('Could not build the transaction record.'); }
+              } catch { setError('Could not build the transaction record.'); }
             }}>
               Download transaction record
             </Button>
@@ -1670,219 +1119,9 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           </Box>
         )}
 
-        {/* ── Exceptions section ── */}
-        {canFileException && (
-          <Box mb={2}>
-            <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
-            <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
-              <Stack direction="row" alignItems="center" spacing={1}>
-                <WarningAmberIcon sx={{ color: semantic.orange, fontSize: 20 }} />
-                <Typography variant="subtitle1" fontWeight={700}>
-                  Exceptions {exceptions.length > 0 ? `(${exceptions.length})` : ''}
-                </Typography>
-              </Stack>
-              <Stack direction="row" spacing={1}>
-                {exceptions.length > 0 && (
-                  <Button
-                    size="small" variant="text"
-                    endIcon={showExceptions ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                    onClick={() => setShowExceptions(v => !v)}
-                    sx={{ color: T.secondary, fontSize: '0.78rem' }}
-                  >
-                    {showExceptions ? 'Hide' : 'View'}
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  variant={showExcForm ? 'outlined' : 'contained'}
-                  startIcon={<WarningAmberIcon />}
-                  onClick={() => setShowExcForm(v => !v)}
-                  sx={{
-                    borderRadius: 9999, fontSize: '0.78rem', fontWeight: 700,
-                    bgcolor: showExcForm ? 'transparent' : semantic.orange,
-                    borderColor: semantic.orange, color: showExcForm ? semantic.orange : T.primary,
-                    '&:hover': { bgcolor: showExcForm ? tint(semantic.orange, 0.08) : '#ea6c0d' },
-                  }}
-                >
-                  File Exception
-                </Button>
-              </Stack>
-            </Stack>
+        <ExceptionsSection load={loadState} onOk={setOk} />
 
-            {/* Existing exceptions list */}
-            <Collapse in={showExceptions && exceptions.length > 0}>
-              <Stack spacing={1} mb={1.5}>
-                {exceptions.map(exc => (
-                  <Box key={exc._id} sx={{
-                    p: 1.5, borderRadius: 2, border: `1px solid ${SEV[exc.severity]}44`,
-                    bgcolor: `${SEV[exc.severity]}0a`,
-                  }}>
-                    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
-                      <Typography variant="body2" fontWeight={700}>{exc.title}</Typography>
-                      <Stack direction="row" spacing={0.5}>
-                        <Chip label={exc.severity} size="small"
-                              sx={{ bgcolor: `${SEV[exc.severity]}22`, color: SEV[exc.severity], fontWeight: 700, fontSize: '0.65rem', textTransform: 'capitalize' }} />
-                        <Chip label={exc.status} size="small"
-                              sx={{ bgcolor: `${EXC_ST[exc.status]}22`, color: EXC_ST[exc.status], fontWeight: 700, fontSize: '0.65rem', textTransform: 'capitalize' }} />
-                      </Stack>
-                    </Stack>
-                    <Typography variant="caption" sx={{ color: T.secondary, display: 'block', mt: 0.25 }}>
-                      {exc.type.replace('_', ' ')} · Filed {new Date(exc.createdAt).toLocaleDateString()}
-                    </Typography>
-                    {exc.description && (
-                      <Typography variant="caption" sx={{ color: T.secondary, display: 'block', mt: 0.5 }}>
-                        {exc.description.length > 120 ? exc.description.slice(0, 120) + '…' : exc.description}
-                      </Typography>
-                    )}
-                  </Box>
-                ))}
-              </Stack>
-            </Collapse>
-
-            {/* File exception form */}
-            <Collapse in={showExcForm}>
-              <Stack spacing={1.5} sx={{ p: 2, borderRadius: 2, bgcolor: tint(semantic.orange, 0.06), border: `1px solid ${tint(semantic.orange, 0.2)}` }}>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <FormControl size="small" fullWidth sx={darkFieldSx}>
-                    <InputLabel>Type</InputLabel>
-                    <Select value={excType} label="Type" onChange={e => setExcType(e.target.value)}>
-                      {EXCEPTION_TYPES.map(t => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
-                    </Select>
-                  </FormControl>
-                  <FormControl size="small" fullWidth sx={darkFieldSx}>
-                    <InputLabel>Severity</InputLabel>
-                    <Select value={excSeverity} label="Severity" onChange={e => setExcSeverity(e.target.value)}>
-                      {EXCEPTION_SEVERITIES.map(s => <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>)}
-                    </Select>
-                  </FormControl>
-                </Stack>
-                <TextField
-                  label="Title" size="small" fullWidth
-                  value={excTitle} onChange={e => setExcTitle(e.target.value)}
-                  placeholder="Brief summary of the issue"
-                  sx={darkFieldSx}
-                />
-                <TextField
-                  label="Description" size="small" fullWidth multiline minRows={3}
-                  value={excDesc} onChange={e => setExcDesc(e.target.value)}
-                  placeholder="Describe the issue in detail…"
-                  sx={darkFieldSx}
-                />
-                {['dispute', 'cargo_damage', 'overcharge'].includes(excType) && (
-                  <TextField
-                    label="Claim Amount (optional)" size="small" type="number"
-                    value={excClaim} onChange={e => setExcClaim(e.target.value)}
-                    sx={darkFieldSx}
-                    InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-                  />
-                )}
-                {excError && <Alert severity="error" sx={{ py: 0 }}>{excError}</Alert>}
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    variant="contained"
-                    onClick={handleFileException}
-                    disabled={excSaving || !excTitle.trim() || !excDesc.trim()}
-                    sx={{ bgcolor: semantic.orange, borderRadius: 9999, fontWeight: 700, '&:hover': { bgcolor: '#ea6c0d' } }}
-                  >
-                    {excSaving ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Submit Exception'}
-                  </Button>
-                  <Button variant="text" onClick={() => setShowExcForm(false)} sx={{ color: T.secondary }}>
-                    Cancel
-                  </Button>
-                </Stack>
-              </Stack>
-            </Collapse>
-          </Box>
-        )}
-
-        {/* ── Dispute section ── */}
-        {loadState.status === 'disputed' && (
-          <Box mb={2}>
-            <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
-            <Alert severity="error" sx={{ bgcolor: tint(semantic.error, 0.08), color: T.primary }}>
-              <Typography variant="body2" fontWeight={700}>
-                Dispute filed{loadState.disputeType ? ` — ${String(loadState.disputeType).replace(/_/g, ' ')}` : ''}. Escrow is frozen pending admin resolution.
-              </Typography>
-              {loadState.disputeReason && (
-                <Typography variant="caption" sx={{ color: T.secondary }}>{loadState.disputeReason}</Typography>
-              )}
-            </Alert>
-          </Box>
-        )}
-        {canDispute && (
-          <Box mb={2}>
-            <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
-            <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
-              <Stack direction="row" alignItems="center" spacing={1}>
-                <WarningAmberIcon sx={{ color: semantic.error, fontSize: 20 }} />
-                <Typography variant="subtitle1" fontWeight={700}>Dispute</Typography>
-              </Stack>
-              <Button
-                size="small"
-                variant={showDisputeForm ? 'outlined' : 'contained'}
-                color="error"
-                onClick={() => setShowDisputeForm(v => !v)}
-                sx={{ borderRadius: 9999, fontSize: '0.78rem', fontWeight: 700 }}
-              >
-                File Dispute
-              </Button>
-            </Stack>
-            <Collapse in={showDisputeForm}>
-              <Stack spacing={1.5} sx={{ p: 2, borderRadius: 2, bgcolor: tint(semantic.error, 0.06), border: `1px solid ${tint(semantic.error, 0.2)}` }}>
-                <Typography variant="caption" sx={{ color: T.secondary }}>
-                  Filing a dispute freezes escrow until an admin reviews the evidence and resolves it.
-                </Typography>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <FormControl size="small" fullWidth sx={darkFieldSx}>
-                    <InputLabel>Dispute Type</InputLabel>
-                    <Select value={dispType} label="Dispute Type" onChange={e => setDispType(e.target.value)}>
-                      {DISPUTE_TYPES.map(t => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
-                    </Select>
-                  </FormControl>
-                  <TextField
-                    label="Claim Amount (optional)" size="small" type="number" fullWidth
-                    value={dispClaim} onChange={e => setDispClaim(e.target.value)}
-                    sx={darkFieldSx}
-                    InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-                  />
-                </Stack>
-                <TextField
-                  label="What happened?" size="small" fullWidth multiline minRows={3}
-                  value={dispReason} onChange={e => setDispReason(e.target.value)}
-                  placeholder="Describe the issue in detail…"
-                  sx={darkFieldSx}
-                />
-                <Stack direction="row" spacing={1.5} alignItems="center">
-                  <Button component="label" size="small" variant="outlined" sx={{ borderRadius: 9999, fontSize: '0.75rem' }}>
-                    Attach Evidence
-                    <input
-                      type="file" hidden multiple
-                      accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
-                      onChange={e => setDispFiles([...e.target.files].slice(0, 5))}
-                    />
-                  </Button>
-                  <Typography variant="caption" sx={{ color: T.secondary }}>
-                    {dispFiles.length > 0 ? `${dispFiles.length} file(s) selected` : 'Photos or PDFs (POD, damage photos) — up to 5'}
-                  </Typography>
-                </Stack>
-                {dispError && <Alert severity="error" sx={{ py: 0 }}>{dispError}</Alert>}
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    variant="contained" color="error"
-                    onClick={handleFileDispute}
-                    disabled={dispSaving || !dispReason.trim()}
-                    sx={{ borderRadius: 9999, fontWeight: 700 }}
-                  >
-                    {dispSaving ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Submit Dispute'}
-                  </Button>
-                  <Button variant="text" onClick={() => setShowDisputeForm(false)} sx={{ color: T.secondary }}>
-                    Cancel
-                  </Button>
-                </Stack>
-              </Stack>
-            </Collapse>
-          </Box>
-        )}
+        <DisputeSection load={loadState} setLoad={setLoadState} onOk={setOk} />
 
         {/* ── Reefer Temperature Monitor ── */}
         {loadState.reefer?.enabled && ['accepted', 'in-transit', 'delivered'].includes(loadState.status) && (
