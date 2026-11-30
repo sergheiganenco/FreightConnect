@@ -113,7 +113,8 @@ async function collectCases({ adminId, env = process.env } = {}) {
   const deliveredIds = heldPayments.length
     ? new Set((await Load.find({ _id: { $in: heldPayments.map((p) => p.loadId) }, status: 'delivered' }).select('_id').lean()).map((l) => String(l._id)))
     : new Set();
-  const uncollected = heldPayments.filter((p) => deliveredIds.has(String(p.loadId)));
+  // Inside the hold window after delivery an uncharged card is normal; it is a case only once the window has passed.
+  const uncollected = heldPayments.filter((p) => deliveredIds.has(String(p.loadId)) && !(p.captureAfter && new Date(p.captureAfter).getTime() > Date.now() - HOUR));
   const loadIds = [...claims, ...exceptions].map((c) => c.loadId);
   const loads = loadIds.length
     ? await Load.find({ _id: { $in: loadIds } }).select('title status deliverySignature.signedAt deliverySignature.signedByRole deliverySignature.note').lean()

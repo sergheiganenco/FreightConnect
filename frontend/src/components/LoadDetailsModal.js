@@ -13,16 +13,13 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import GavelIcon from '@mui/icons-material/Gavel';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import PaymentIcon from '@mui/icons-material/Payment';
 import LockIcon from '@mui/icons-material/Lock';
-import ReceiptIcon from '@mui/icons-material/Receipt';
 import StarIcon from '@mui/icons-material/Star';
 import EditIcon from '@mui/icons-material/Edit';
 import { useNavigate } from 'react-router-dom';
 import RatingDialog from './RatingDialog';
 import FundEscrowDialog from './FundEscrowDialog';
 import api from '../services/api';
-import { payMessage } from '../utils/payMessage';
 import { getSocket } from '../services/socket';
 import StatusChip from '../features/carrierDashboard/sections/components/StatusChip';
 import ReeferMonitorPanel from '../features/shared/ReeferMonitorPanel';
@@ -66,10 +63,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
   const [releaseNote, setReleaseNote] = useState(''); // result of 'Release to standby carriers' (its panel unmounts)
 
   // ── Payment state ───────────────────────────────────────────────
-  const [payment, setPayment] = useState(null);     // existing payment record
-  const [paymentLoading, setPaymentLoading] = useState(false);
-  const [paymentError, setPaymentError] = useState('');
-  const [invoice, setInvoice] = useState(null);
   const [fundOpen, setFundOpen] = useState(false);   // Fund Escrow dialog
 
   // ── Bidding state ───────────────────────────────────────────────
@@ -184,12 +177,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
     })();
   }, [loadState._id]);
 
-  // ── Fetch payment & invoice status (shippers on accepted+ loads) ─
-  useEffect(() => {
-    if (userRole !== 'shipper' || !['accepted', 'in-transit', 'delivered'].includes(loadState.status)) return;
-    api.get(`/payments/invoice/${loadState._id}`).then(({ data }) => setInvoice(data)).catch(() => {});
-  }, [loadState._id, loadState.status, userRole]);
-
   // ── Rate suggestion ─────────────────────────────────────────────
   useEffect(() => {
     if (loadState.status !== 'open') return;
@@ -272,22 +259,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
       setOk('Bid withdrawn.');
       fetchBids();
     } catch { setError('Failed to withdraw bid'); }
-  };
-
-  // ── Shipper: initiate payment ──────────────────────────────────
-  const handleInitiatePayment = async () => {
-    setPaymentLoading(true);
-    setPaymentError('');
-    try {
-      const { data } = await api.post(`/payments/intent/${loadState._id}`);
-      setPayment(data);
-      // In production: open Stripe Elements with data.clientSecret
-      // For now: show confirmation that intent was created
-      setOk('Payment authorized and held in escrow. Funds release automatically on delivery.');
-    } catch (err) {
-      setPaymentError(payMessage(err.response?.data?.error, 'Failed to initiate payment'));
-    }
-    setPaymentLoading(false);
   };
 
   // ── Decline a tender offer (carrier) ───────────────────────────
@@ -1020,53 +991,12 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           </Box>
         )}
 
-        {/* ── Shipper: payment panel ── */}
-        {isOwner && loadState.status === 'accepted' && (
-          <Box mb={2}>
-            <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
-            <Stack direction="row" alignItems="center" spacing={1} mb={1.5}>
-              <PaymentIcon sx={{ color: brand.indigo }} />
-              <Typography variant="subtitle1" fontWeight={700}>Payment</Typography>
-            </Stack>
-            {invoice ? (
-              <Box sx={{ p: 2, borderRadius: 2, bgcolor: tint(semantic.success, 0.08), border: `1px solid ${tint(semantic.success, 0.25)}` }}>
-                <Stack direction="row" alignItems="center" spacing={1} mb={0.5}>
-                  <ReceiptIcon sx={{ color: semantic.success, fontSize: 18 }} />
-                  <Typography fontWeight={700} sx={{ color: semantic.success }}>
-                    Invoice {invoice.invoiceNumber} — {invoice.status.toUpperCase()}
-                  </Typography>
-                </Stack>
-                <Typography variant="body2" sx={{ color: T.secondary }}>
-                  Total: ${invoice.total?.toLocaleString()} · Paid: {invoice.paidAt ? new Date(invoice.paidAt).toLocaleDateString() : 'Pending'}
-                </Typography>
-              </Box>
-            ) : payment ? (
-              <Box sx={{ p: 2, borderRadius: 2, bgcolor: surface.indigoTint, border: `1px solid ${surface.indigoBorder}` }}>
-                <Stack direction="row" alignItems="center" spacing={1}>
-                  <LockIcon sx={{ color: brand.indigo, fontSize: 18 }} />
-                  <Typography variant="body2" fontWeight={700} sx={{ color: brand.indigo }}>
-                    ${loadState.rate?.toLocaleString()} held in escrow — releases automatically on delivery
-                  </Typography>
-                </Stack>
-              </Box>
-            ) : (
-              <Stack spacing={1}>
-                <Typography variant="body2" sx={{ color: T.secondary }}>
-                  Secure your load by placing the payment in escrow. Funds are released to the carrier only after delivery is confirmed.
-                </Typography>
-                {paymentError && <Alert severity="error" sx={{ py: 0 }}>{paymentError}</Alert>}
-                <Button
-                  variant="contained"
-                  startIcon={paymentLoading ? <CircularProgress size={16} /> : <LockIcon />}
-                  disabled={paymentLoading}
-                  onClick={handleInitiatePayment}
-                  sx={{ alignSelf: 'flex-start', bgcolor: brand.indigo, borderRadius: 9999, fontWeight: 700 }}
-                >
-                  {paymentLoading ? 'Processing…' : `Pay $${loadState.rate?.toLocaleString()} into Escrow`}
-                </Button>
-              </Stack>
-            )}
-          </Box>
+        {/* ── Shipper: where the payment stands ── */}
+        {isOwner && loadState.status === 'accepted' && loadState.escrowFunded && (
+          <Alert icon={<LockIcon fontSize="inherit" />} severity="info" sx={{ mb: 2 }}>
+            ${loadState.rate?.toLocaleString()} is held on your card. It is charged 48 hours after delivery and goes straight to the carrier;
+            a dispute filed before then stops the charge until it is decided.
+          </Alert>
         )}
 
         <OperationsSection load={loadState} setLoad={setLoadState} userRole={userRole} onOk={setOk} />
@@ -1277,10 +1207,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           onFunded={() => {
             // Optimistically reflect the funded hold + refresh related panels.
             setLoadState((p) => ({ ...p, escrowFunded: true }));
-            setOk('Escrow authorized — funds held. Carrier can roll.');
-            if (userRole === 'shipper' && ['accepted', 'in-transit', 'delivered'].includes(loadState.status)) {
-              api.get(`/payments/invoice/${loadState._id}`).then(({ data }) => setInvoice(data)).catch(() => {});
-            }
+            setOk('Card authorised. Nothing is charged until 48 hours after delivery.');
           }}
         />
       </Paper>

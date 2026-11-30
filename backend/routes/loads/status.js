@@ -130,9 +130,8 @@ module.exports = (router, shared) => {
 
       if (status === 'delivered') {
         autoGenerateBOL(load._id);
-        // Charge the shipper and pay the carrier. Before this, only the fleet page did it, so a load
-        // delivered from the phone or My Loads left the card hold uncollected and the carrier unpaid.
-        await require('../../services/deliveryPayment').settleOnDelivery(load._id);
+        // Start the window after which the shipper's card is charged and the carrier paid.
+        await require('../../services/freightPayment').startHoldWindow(load._id);
       }
 
       // Emit only to the shipper and carrier involved — not all connected users

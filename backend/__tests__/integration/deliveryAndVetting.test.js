@@ -1,6 +1,6 @@
 /**
  * Integration: faults found by walking a load end to end.
- * - a load delivered through the normal route charges the shipper and pays the carrier (it used to do neither)
+ * - a delivered load is charged 48 hours later (so a dispute can stop it), and the carrier is paid then
  * - an FMCSA re-check cannot lift a suspension FMCSA did not cause, and a suspended carrier cannot book while "pending"
  * - a DOT number without for-hire authority cannot book a load that crosses a state line
  * - a driver login runs loads but cannot book, bid, cancel or assign
@@ -27,7 +27,8 @@ const { createTestUser, createTestLoad, generateToken } = require('../helpers');
 const fmcsaService = require('../../services/fmcsaService');
 const verificationService = require('../../services/verificationService');
 const { checkLoadEligibility } = require('../../services/loadEligibility');
-const { settleOnDelivery } = require('../../services/deliveryPayment');
+const { startHoldWindow, settle } = require('../../services/freightPayment');
+const { runSettlement } = require('../../jobs/paymentSettlementMonitor');
 
 const app = express();
 app.use(express.json());
@@ -49,30 +50,60 @@ async function heldLoad(status = 'in-transit') {
 
 describe('payment on delivery', () => {
   beforeEach(() => { mockStripe.paymentIntents.capture.mockClear(); mockStripe.transfers.create.mockClear(); });
+  const HOUR = 3600 * 1000;
 
-  test('delivering through the normal status route charges the shipper and pays the carrier', async () => {
+  test('delivering charges nothing yet: it starts the 48-hour window, once', async () => {
     const { carrier, load, payment } = await heldLoad();
-    await User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_d1' } });
     const r = await request(app).put(`/api/loads/${load._id}/status`).set(bearer(generateToken(carrier))).send({ status: 'delivered' });
     expect(r.status).toBe(200);
-    expect(mockStripe.paymentIntents.capture).toHaveBeenCalledWith(payment.stripePaymentIntentId);
+    expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
+    const after = await Payment.findById(payment._id);
+    expect(after.status).toBe('in_escrow');
+    const wait = after.captureAfter.getTime() - Date.now();
+    expect(wait).toBeGreaterThan(47 * HOUR);
+    expect(wait).toBeLessThanOrEqual(48 * HOUR);
+    expect(await Invoice.countDocuments({ loadId: load._id })).toBe(0);
+    expect(await startHoldWindow(load._id)).toMatchObject({ started: false, reason: 'no_hold' }); // the clock is not restarted
+    expect((await Payment.findById(payment._id)).captureAfter.getTime()).toBe(after.captureAfter.getTime());
+  });
+
+  test('when the window ends the card is charged and the carrier paid; not before, and not while disputed', async () => {
+    const { carrier, load, payment } = await heldLoad('delivered');
+    await User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_d1' } });
+    await startHoldWindow(load._id);
+    expect(await runSettlement()).toMatchObject({ due: 0, settled: 0 });
+
+    const later = new Date(Date.now() + 49 * HOUR);
+    await Load.updateOne({ _id: load._id }, { $set: { status: 'disputed' } });
+    expect(await runSettlement(later)).toMatchObject({ due: 1, settled: 0 });
+    expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
+
+    await Load.updateOne({ _id: load._id }, { $set: { status: 'delivered' } });
+    expect(await runSettlement(later)).toMatchObject({ due: 1, settled: 1 });
+    expect(mockStripe.paymentIntents.capture.mock.calls[0][0]).toBe(payment.stripePaymentIntentId);
     expect(mockStripe.transfers.create.mock.calls[0][0]).toMatchObject({ amount: 98000, destination: 'acct_d1' });
     expect(await Payment.findById(payment._id)).toMatchObject({ status: 'released', stripeTransferId: 'tr_d1' });
     expect(await Invoice.countDocuments({ loadId: load._id })).toBe(1);
+    expect(await runSettlement(later)).toMatchObject({ due: 0 }); // never twice
   });
 
   test('nothing is charged or recorded when the carrier cannot be paid, or when the charge fails', async () => {
-    const a = await heldLoad();
-    expect(await settleOnDelivery(a.load._id)).toMatchObject({ settled: false, reason: 'no_payout_account' });
+    const a = await heldLoad('delivered');
+    expect(await settle(a.payment._id)).toMatchObject({ ok: false, code: 'no_payout_account' });
     expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
     expect((await Payment.findById(a.payment._id)).status).toBe('in_escrow');
 
-    const b = await heldLoad();
+    const b = await heldLoad('delivered');
     await User.updateOne({ _id: b.carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_d2' } });
-    mockStripe.paymentIntents.capture.mockRejectedValueOnce(new Error('card hold expired'));
-    expect(await settleOnDelivery(b.load._id)).toMatchObject({ settled: false, reason: 'capture_failed' });
-    expect((await Payment.findById(b.payment._id)).status).toBe('in_escrow');
+    mockStripe.paymentIntents.capture.mockRejectedValueOnce(new Error('network down'));
+    expect(await settle(b.payment._id)).toMatchObject({ ok: false, code: 'capture_failed' });
+    expect((await Payment.findById(b.payment._id)).status).toBe('in_escrow'); // tried again on the next run
     expect(await Invoice.countDocuments({ loadId: b.load._id })).toBe(0);
+
+    // The bank no longer honours the hold: retrying cannot work, so it is marked failed for a person to collect.
+    mockStripe.paymentIntents.capture.mockRejectedValueOnce(Object.assign(new Error('hold expired'), { type: 'StripeInvalidRequestError' }));
+    expect(await settle(b.payment._id)).toMatchObject({ ok: false, code: 'capture_failed' });
+    expect((await Payment.findById(b.payment._id)).status).toBe('failed');
   });
 });
 

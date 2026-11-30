@@ -28,7 +28,7 @@ async function recordAndCollectTonu({ loadId, amountCents, cancelledBy }) {
   if (process.env.ENABLE_TONU_COLLECTION !== 'true') return { ...out, reason: 'collection_off' };
 
   let collect;
-  try { collect = await require('./escrowService').collectAccessorialFromShipper(load._id, charge._id); }
+  try { collect = await require('./accessorialPayment').collectAccessorialFromShipper(load._id, charge._id); }
   catch (e) { collect = { ok: false, code: 'error' }; }
   if (!collect || !collect.ok) {
     if (collect && collect.paymentIntentId) {
@@ -46,7 +46,7 @@ async function recordAndCollectTonu({ loadId, amountCents, cancelledBy }) {
   charge.shipperPaymentStatus = 'collected';
   charge.shipperPaymentIntentId = collect.paymentIntentId || null;
   await load.save();
-  const settle = await require('../routes/paymentRoutes').settleAccessorialCharge(load._id, charge._id);
+  const settle = await require('./accessorialPayment').settleAccessorialCharge(load._id, charge._id);
   return { ...out, collected: true, paidToCarrier: !!(settle && settle.ok && !settle.redirectedToFactor && !settle.held), settle };
 }
 

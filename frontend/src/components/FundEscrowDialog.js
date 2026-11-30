@@ -214,7 +214,7 @@ export default function FundEscrowDialog({ open, onClose, loadId, onFunded }) {
               Escrow already funded ✓
             </Typography>
             <Typography variant="body2" sx={{ color: T.secondary, mt: 0.5 }}>
-              Funds are held and will release to the carrier on delivery.
+              The amount is held on your card. It is charged 48 hours after delivery and paid straight to the carrier.
             </Typography>
           </Box>
         )}

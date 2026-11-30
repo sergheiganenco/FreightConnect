@@ -586,6 +586,7 @@ server.listen(PORT, () => {
     require('./jobs/nextLoadProposer').start();
     require('./jobs/claimDeadlineMonitor').start();
     require('./jobs/escrowExpiryMonitor').start();
+    require('./jobs/paymentSettlementMonitor').start();
     require('./jobs/contractAutoPost').start();
     require('./jobs/contractMonitor').start();
     require('./jobs/loadAlertDigest').start();

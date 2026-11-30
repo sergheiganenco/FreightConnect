@@ -1265,8 +1265,8 @@ router.put('/fleet/:truckId/deliver', auth, async (req, res) => {
       })
     );
 
-    // 7. Charge the shipper and pay the carrier: the same function every delivery path uses.
-    await require('../services/deliveryPayment').settleOnDelivery(load._id);
+    // 7. Start the window after which the shipper's card is charged and the carrier paid (same as every delivery path).
+    await require('../services/freightPayment').startHoldWindow(load._id);
 
     // 8. Emit live update (socket.io)
     const io = getIO();

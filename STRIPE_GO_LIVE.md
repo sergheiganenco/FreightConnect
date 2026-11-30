@@ -8,7 +8,7 @@ to enable Stripe safely for field testing — **in stages**, not all at once.
 
 | Capability | Status | Turned on by |
 |---|---|---|
-| **Escrow** (hold shipper funds → release to carrier on delivery — Phase 5) | built, unit-tested | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` |
+| **Freight payment** (card hold at booking → charged 48 hours after delivery, paid straight to the carrier) | built, tested against a mock; **not yet run against Stripe** | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` |
 | **Path B: off-session detention collection** (charge shipper's saved card for approved detention) | built, unit-tested, **flag-gated** | the above **AND** `ENABLE_ACCESSORIAL_COLLECTION=true` |
 
 **Key safety property:** setting the Stripe keys enables **escrow only**. The
@@ -16,6 +16,32 @@ newer off-session collection stays OFF until you explicitly set
 `ENABLE_ACCESSORIAL_COLLECTION=true`. With the flag off, approved detention
 settles via **Path A (accrual)** exactly as it does today. This lets you
 field-test escrow first and collection later.
+
+## How the freight money moves
+
+1. **Booking.** The shipper's card is authorised (a hold). Nothing is charged.
+2. **Delivery.** A 48-hour window starts. A dispute filed in it stops the charge until an admin decides.
+3. **Window ends.** `jobs/paymentSettlementMonitor` charges the card.
+   - **Direct (the normal case).** The hold was created as a Stripe *destination charge* for the carrier's own
+     Connect account (`transfer_data.destination` + `application_fee_amount`). Stripe pays the carrier and hands
+     the platform only its fee. The platform never holds the freight money.
+   - **Platform-collected.** Used only when the carrier may not be paid directly: a factoring notice is on file
+     (the money is owed to the factor) or the carrier had no payout account at booking. The platform collects,
+     then sends the payout, owes the factor (paid by bank transfer, recorded on the operations desk), or holds it.
+4. **Dispute decided.** Only the carrier's share of the hold is charged; the rest is never taken.
+
+Code: `backend/services/freightPayment.js`.
+
+**Check these against Stripe test mode before real money** (they follow Stripe's documented API but have only
+run against a mock):
+- [ ] A manual-capture PaymentIntent with `transfer_data.destination` and `application_fee_amount` is accepted
+      for an Express account that has finished onboarding, and refused cleanly for one that has not.
+- [ ] Capturing with `amount_to_capture` below the authorised amount releases the remainder (dispute split).
+- [ ] Capturing with `application_fee_amount` equal to the captured amount leaves the carrier's account with
+      nothing (used when a factoring notice arrives after booking).
+- [ ] A card authorisation lasts about 7 days. A load delivered more than 5 days after booking can reach the end
+      of its 48-hour window with the hold expired; the payment is then marked failed and an admin is told.
+      Decide whether to re-authorise near pickup before long hauls are common.
 
 ## Stage 0 — Prerequisites (Stripe test mode)
 
@@ -43,7 +69,7 @@ REACT_APP_STRIPE_PUBLIC_KEY=pk_test_...
 - `payment_intent.succeeded`                  (capture / off-session collection)
 - `payment_intent.payment_failed`
 - `payment_intent.canceled`
-- `transfer.created`                          (carrier payout)
+- `transfer.created`                          (carrier payout on platform-collected payments)
 - `charge.dispute.created`
 - `charge.refunded`
 
@@ -53,7 +79,8 @@ Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
 1. Carrier completes Stripe Connect onboarding (`/connect/onboard`).
 2. Shipper funds escrow on an accepted load (test card `4242 4242 4242 4242`).
 3. Confirm the hold: webhook flips the load to `escrowFunded` / payment `in_escrow`.
-4. Deliver → release → confirm capture + transfer to the carrier's Connect account.
+4. Deliver → wait out the 48-hour window (or set `captureAfter` on the payment to a past time) → the settlement
+   job charges the card → confirm the carrier's Connect account received the amount less the fee.
 5. Reconcile the ledger (`/api/ledger` / admin Ledger page).
 
 ## Stage 2 — Enable off-session detention collection (Path B)
@@ -92,8 +119,10 @@ ENABLE_ACCESSORIAL_COLLECTION=true
 
 ## Compliance items (not code — confirm with counsel before real money)
 
-- FMCSA broker authority / BMC-84 bond status (platform handles funds + fee).
-- Money-transmitter / escrow-agent licensing per operating state.
+- FMCSA broker authority / BMC-84 bond status. On the direct route the platform takes a fee but does not hold
+  the freight money; ask counsel whether that changes the answer.
+- Money-transmitter / escrow-agent licensing per operating state. It still matters for platform-collected
+  payments (factored carriers) and for extra charges, which the platform collects before paying the carrier.
 - The accessorial mandate wording (off-session MIT authorization).
 
 ## Go-live (live mode)

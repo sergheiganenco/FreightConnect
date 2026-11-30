@@ -3,6 +3,7 @@ const auth = require('../../middlewares/authMiddleware');
 const Load = require('../../models/Load');
 const { notifyUserSafe, notifyAdmins } = require('../../utils/notifyUser');
 const { isAutoPayable, chargeEventBillable } = require('../../services/detentionBillingService');
+const accessorialPayment = require('../../services/accessorialPayment');
 
 module.exports = (router, shared) => {
   const { io } = shared;
@@ -150,8 +151,7 @@ module.exports = (router, shared) => {
       // A charge whose dwell position was not authenticated (link-token fix / manual check-in) is never auto-collected.
       if (collectionEnabled && charge.source === 'system_detention' && !heldForReview) {
         try {
-          const escrow = require('../../services/escrowService');
-          collect = await escrow.collectAccessorialFromShipper(load._id, charge._id);
+          collect = await accessorialPayment.collectAccessorialFromShipper(load._id, charge._id);
         } catch (e) {
           console.error('[accessorial collect] error:', e.message);
           collect = { ok: false, code: 'error', error: e.message };
@@ -210,11 +210,8 @@ module.exports = (router, shared) => {
       // Settle the payout to the carrier (Path B: funded by the collection above;
       // Path A fallback: from platform float when collection wasn't possible).
       try {
-        const { settleAccessorialCharge } = require('../paymentRoutes');
-        if (typeof settleAccessorialCharge === 'function') {
-          const r = await settleAccessorialCharge(load._id, req.params.chargeId);
-          if (r && r.error) console.warn('[accessorial settle]', r.error);
-        }
+        const r = await accessorialPayment.settleAccessorialCharge(load._id, req.params.chargeId);
+        if (r && r.error) console.warn('[accessorial settle]', r.error);
       } catch (e) { console.warn('[accessorial settle] failed:', e.message); }
 
       if (load.acceptedBy) {
@@ -263,7 +260,7 @@ module.exports = (router, shared) => {
 
       let collect = null;
       if (process.env.ENABLE_ACCESSORIAL_COLLECTION === 'true') {
-        try { collect = await require('../../services/escrowService').collectAccessorialFromShipper(load._id, charge._id); }
+        try { collect = await accessorialPayment.collectAccessorialFromShipper(load._id, charge._id); }
         catch (e) { collect = { ok: false, code: 'error', error: e.message }; }
         if (collect && collect.ok === false && !collect.requiresAction &&
             !['stripe_unavailable', 'no_payment_method', 'no_mandate'].includes(collect.code)) {
@@ -283,8 +280,7 @@ module.exports = (router, shared) => {
       }
       let settled = null;
       try {
-        const { settleAccessorialCharge } = require('../paymentRoutes');
-        settled = await settleAccessorialCharge(load._id, charge._id);
+        settled = await accessorialPayment.settleAccessorialCharge(load._id, charge._id);
       } catch (e) { console.warn('[accessorial confirm] settle failed:', e.message); }
       if (load.acceptedBy) {
         try { await notifyUserSafe(load.acceptedBy, { type: 'accessorial_approved', title: 'Detention Confirmed', body: `Our team confirmed your detention charge of $${(charge.amountCents / 100).toFixed(2)} on "${load.title}".`, link: '/dashboard/carrier/my-loads', metadata: { loadId: load._id, chargeId: charge._id } }); } catch (_) {}

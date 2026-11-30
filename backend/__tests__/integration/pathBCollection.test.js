@@ -12,7 +12,7 @@ require('../setup');
 const mongoose = require('mongoose');
 const { createTestUser, createTestLoad } = require('../helpers');
 const Load = require('../../models/Load');
-const escrowService = require('../../services/escrowService');
+const escrowService = require('../../services/accessorialPayment');
 
 function fakeStripe(behavior) {
   const calls = [];

@@ -45,10 +45,7 @@ async function runEscrowExpiryCheck() {
         // Cancel the Stripe hold if one exists (guarded — must never break the reopen).
         if (load.escrowPaymentIntentId) {
           try {
-            const escrowService = require('../services/escrowService');
-            if (escrowService && typeof escrowService.cancelHold === 'function') {
-              await escrowService.cancelHold(load.escrowPaymentIntentId, 'Escrow not funded within deadline');
-            }
+            await require('../services/freightPayment').cancelHold(load.escrowPaymentIntentId);
           } catch (e) {
             console.warn('[EscrowExpiry] cancelHold failed (non-fatal):', e.message);
           }

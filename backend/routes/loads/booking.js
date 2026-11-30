@@ -13,6 +13,7 @@ const { carrierCanSeeLoad, tenderBookable } = require('../../services/loadVisibi
 const tenderService = require('../../services/tenderService');
 const { versionIs } = require('../../services/bookingGuard');
 const { managerOnly: bookingRole } = require('../../middlewares/companyRoles');
+const freightPayment = require('../../services/freightPayment');
 
 module.exports = (router, shared) => {
   const { io, TERMS_CHANGED, companyOf, autoGenerateRateCon } = shared;
@@ -185,27 +186,16 @@ module.exports = (router, shared) => {
         console.warn(`[antiFraudGuard] Load ${load._id} accepted by carrier ${req.user.userId} with risk flags: ${fraudResult.riskFlags.join(', ')}`);
       }
 
-      // ── Payment-assured trust signal (non-blocking) ─────────────────────
-      // Carriers can trust loads where the shipper has a payment method on file.
-      // Never blocks acceptance; the helper may not exist yet.
-      let paymentAssured = false;
+      // Carriers can trust a load whose shipper has a card on file. Never blocks the booking.
       try {
-        const { shipperHasPaymentMethod } = require('../paymentRoutes');
-        if (typeof shipperHasPaymentMethod === 'function') {
-          paymentAssured = await shipperHasPaymentMethod(load.postedBy);
-        }
-      } catch (_) {}
-      try { await Load.findByIdAndUpdate(load._id, { paymentAssured }); } catch (_) {}
+        await Load.findByIdAndUpdate(load._id, { paymentAssured: await freightPayment.shipperHasPaymentMethod(load.postedBy) });
+      } catch (_) { /* a trust signal only */ }
       await require('../../services/standbyService').buildStandby(load, companyId);
 
-      // ── Funded escrow hold at booking (non-blocking) ────────────────────
-      try {
-        const { createEscrowHoldForLoad } = require('../paymentRoutes');
-        if (typeof createEscrowHoldForLoad === 'function') {
-          const escrow = await createEscrowHoldForLoad(load._id);
-          if (escrow && escrow.error) console.warn('[accept] escrow hold:', escrow.error);
-        }
-      } catch (e) { console.warn('[accept] escrow hold failed (non-fatal):', e.message); }
+      // Card hold for the freight (the shipper confirms it in the browser). Never blocks the booking;
+      // createHold reports problems instead of throwing.
+      const hold = await freightPayment.createHold(load._id);
+      if (hold.error && hold.error !== 'Stripe not configured') console.warn('[accept] card hold:', hold.error);
 
       // Auto-generate Rate Confirmation (non-blocking) — carrier = the company.
       autoGenerateRateCon(load._id, companyId, load.postedBy);

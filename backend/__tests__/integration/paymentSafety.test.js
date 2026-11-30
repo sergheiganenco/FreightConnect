@@ -22,7 +22,7 @@ const Payment = require('../../models/Payment');
 const Load = require('../../models/Load');
 const { createTestUser, createTestLoad } = require('../helpers');
 const { handleWebhookEvent } = require('../../services/webhookHandler');
-const { createEscrowHoldForLoad } = require('../../routes/paymentRoutes');
+const freightPayment = require('../../services/freightPayment');
 const desk = require('../../services/opsDesk');
 
 let n = 0;
@@ -60,7 +60,7 @@ test('an accessorial transfer never releases the freight payment; refunded and d
 test('a leftover hold from an earlier booking is cancelled and replaced; a hold for this booking is reused', async () => {
   const { load, payment, shipper } = await scene('pending');
   // same carrier, same amount: reuse, and the load points at it again
-  const same = await createEscrowHoldForLoad(load._id);
+  const same = await freightPayment.createHold(load._id);
   expect(same.paymentIntentId).toBe(payment.stripePaymentIntentId);
   expect((await Load.findById(load._id)).escrowPaymentIntentId).toBe(payment.stripePaymentIntentId);
   expect(mockStripe.paymentIntents.create).not.toHaveBeenCalled();
@@ -68,7 +68,7 @@ test('a leftover hold from an earlier booking is cancelled and replaced; a hold 
   // rebooked to another carrier at another rate
   const other = await createTestUser({ role: 'carrier' });
   await Load.updateOne({ _id: load._id }, { $set: { acceptedBy: other._id, rate: 1200, rateCents: 120000 } });
-  const fresh = await createEscrowHoldForLoad(load._id);
+  const fresh = await freightPayment.createHold(load._id);
   expect(mockStripe.paymentIntents.cancel).toHaveBeenCalledWith(payment.stripePaymentIntentId, expect.anything());
   expect(await statusOf(payment)).toBe('cancelled');
   expect(fresh.paymentIntentId).not.toBe(payment.stripePaymentIntentId);
@@ -86,7 +86,7 @@ test('a leftover hold from an earlier booking is cancelled and replaced; a hold 
   await Load.updateOne({ _id: stuck.load._id }, { $set: { rate: 500, rateCents: 50000 } });
   mockStripe.paymentIntents.cancel.mockRejectedValueOnce(new Error('stripe down'));
   const before = mockStripe.paymentIntents.create.mock.calls.length;
-  const r = await createEscrowHoldForLoad(stuck.load._id);
+  const r = await freightPayment.createHold(stuck.load._id);
   expect(r.funded).toBe(false);
   expect(r.error).toMatch(/could not be cancelled/);
   expect(await statusOf(stuck.payment)).toBe('pending');
@@ -195,7 +195,6 @@ describe('carrier payout that did not go out, and dispute splits', () => {
   const express = require('express');
   const request = require('supertest');
   const User = require('../../models/User');
-  const escrowService = require('../../services/escrowService');
   const { generateToken } = require('../helpers');
   const withAccount = (carrier) => User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_9' } });
   const fresh = (p) => Payment.findById(p._id);
@@ -203,22 +202,23 @@ describe('carrier payout that did not go out, and dispute splits', () => {
 
   test('a transfer that fails after the charge is reported as captured, then retried once and only once', async () => {
     const { carrier, load, payment } = await scene('in_escrow');
-    mockStripe.transfers.create.mockRejectedValueOnce(new Error('insufficient funds'));
-    const r = await escrowService.captureEscrow(payment.stripePaymentIntentId, String(load._id), 'acct_9');
-    expect(r).toMatchObject({ success: true, chargeId: 'ch_1', transferId: null, payoutError: 'insufficient funds' });
-
-    await Payment.updateOne({ _id: payment._id }, { $set: { status: 'captured', stripeChargeId: 'ch_1' } });
-    expect((await escrowService.payoutCaptured(payment._id)).code).toBe('no_payout_account'); // carrier not set up: nothing sent
-    expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1);
+    await Load.updateOne({ _id: load._id }, { $set: { status: 'delivered' } });
+    mockStripe.paymentIntents.capture.mockClear();
+    expect((await freightPayment.settle(payment._id)).code).toBe('no_payout_account'); // carrier not set up: the card is not charged
+    expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
 
     await withAccount(carrier);
-    const paid = await escrowService.payoutCaptured(payment._id);
+    mockStripe.transfers.create.mockRejectedValueOnce(new Error('insufficient funds'));
+    expect(await freightPayment.settle(payment._id)).toMatchObject({ ok: true, status: 'captured' });
+    expect(await fresh(payment)).toMatchObject({ status: 'captured', stripeChargeId: 'ch_1', payoutRoute: 'carrier' });
+
+    const paid = await freightPayment.payoutCaptured(payment._id);
     expect(paid).toMatchObject({ ok: true, payoutCents: 98000 });
     const [args, opts] = mockStripe.transfers.create.mock.calls.at(-1);
     expect(args).toMatchObject({ amount: 98000, destination: 'acct_9', source_transaction: 'ch_1' });
     expect(opts.idempotencyKey).toBe(`payout_${payment._id}`);
     expect((await fresh(payment)).status).toBe('released');
-    expect((await escrowService.payoutCaptured(payment._id)).code).toBe('not_payable'); // never twice
+    expect((await freightPayment.payoutCaptured(payment._id)).code).toBe('not_payable'); // never twice
     expect(mockStripe.transfers.create).toHaveBeenCalledTimes(2);
   });
 
@@ -236,40 +236,40 @@ describe('carrier payout that did not go out, and dispute splits', () => {
     expect((await post(admin)).status).toBe(409);
   });
 
-  test('dispute split: shipper refunded their part, carrier paid their part less the fee, record says so', async () => {
+  test('dispute split: only the share owed to the carrier is charged, it is paid less the fee, record says so', async () => {
     const { carrier, load, payment } = await scene('in_escrow');
     await Load.updateOne({ _id: load._id }, { $set: { escrowPaymentIntentId: payment.stripePaymentIntentId } });
     await withAccount(carrier);
-    const r = await escrowService.settleDisputeResolution(load._id, 60);
-    expect(r).toMatchObject({ ok: true, carrierShareCents: 60000, refundCents: 40000 });
-    expect(mockStripe.refunds.create.mock.calls[0][0].amount).toBe(40000);
+    const r = await freightPayment.settleDispute(load._id, 60);
+    expect(r).toMatchObject({ ok: true, carrierShareCents: 60000, releasedCents: 40000 });
+    expect(mockStripe.paymentIntents.capture.mock.calls.at(-1)[1]).toMatchObject({ amount_to_capture: 60000 });
+    expect(mockStripe.refunds.create).not.toHaveBeenCalled();
     expect(mockStripe.transfers.create.mock.calls[0][0]).toMatchObject({ amount: 58800, destination: 'acct_9' });
     expect(await fresh(payment)).toMatchObject({ status: 'released', amountCents: 60000, platformFeeCents: 1200, carrierPayoutCents: 58800 });
 
-    // carrier at fault: everything back to the shipper, nothing sent to the carrier
+    // carrier at fault: the hold is released, nothing is charged or sent
     const zero = await scene('in_escrow');
     await Load.updateOne({ _id: zero.load._id }, { $set: { escrowPaymentIntentId: zero.payment.stripePaymentIntentId } });
     await withAccount(zero.carrier);
     mockStripe.transfers.create.mockClear();
-    await escrowService.settleDisputeResolution(zero.load._id, 0);
-    expect((await fresh(zero.payment)).status).toBe('refunded');
+    await freightPayment.settleDispute(zero.load._id, 0);
+    expect((await fresh(zero.payment)).status).toBe('cancelled');
     expect(mockStripe.transfers.create).not.toHaveBeenCalled();
 
     // money already paid out: nothing is changed automatically
     const done = await scene('released');
     await Load.updateOne({ _id: done.load._id }, { $set: { escrowPaymentIntentId: done.payment.stripePaymentIntentId } });
-    expect((await escrowService.settleDisputeResolution(done.load._id, 50)).code).toBe('not_in_escrow');
+    expect((await freightPayment.settleDispute(done.load._id, 50)).code).toBe('not_in_escrow');
     expect((await fresh(done.payment)).status).toBe('released');
   });
 });
 
 test('a payout assigned to a factoring company is never sent to the carrier later, even after the notice is gone', async () => {
   const User = require('../../models/User');
-  const escrowService = require('../../services/escrowService');
   const { carrier, payment } = await scene('captured', { stripeChargeId: 'ch_1', payoutRoute: 'factor' });
   await User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_9' } }); // no notice on file now
   mockStripe.transfers.create.mockClear();
-  expect((await escrowService.payoutCaptured(payment._id)).code).toBe('held_for_factoring');
+  expect((await freightPayment.payoutCaptured(payment._id)).code).toBe('held_for_factoring');
   expect(mockStripe.transfers.create).not.toHaveBeenCalled();
   await Payment.collection.updateOne({ _id: payment._id }, { $set: { updatedAt: new Date(Date.now() - 3 * 60 * 60 * 1000) } });
   const c = (await desk.collectCases({})).find((x) => String(x.id) === String(payment._id));
@@ -319,5 +319,73 @@ describe('desk: factoring payouts and uncollected holds', () => {
     const c = cases.find((x) => String(x.id) === String(delivered.payment._id));
     expect(c).toMatchObject({ kind: 'payout', severity: 'critical' });
     expect(c.title).toMatch(/has not been charged: \$1,000\.00/);
+  });
+});
+
+describe('money goes straight to the carrier', () => {
+  const User = require('../../models/User');
+  const FactoringAssignment = require('../../models/FactoringAssignment');
+  const withAccount = (carrier) => User.updateOne({ _id: carrier._id }, { $set: { 'stripe.connectAccountId': 'acct_7' } });
+  const booked = async () => {
+    const shipper = await createTestUser({ role: 'shipper' });
+    const carrier = await createTestUser({ role: 'carrier' });
+    const load = await createTestLoad(shipper._id, { status: 'accepted', acceptedBy: carrier._id, rate: 1000 });
+    return { shipper, carrier, load };
+  };
+  const lastHold = () => mockStripe.paymentIntents.create.mock.calls.at(-1)[0];
+  beforeEach(() => { mockStripe.paymentIntents.capture.mockClear(); mockStripe.transfers.create.mockClear(); });
+
+  test('the hold is made for the carrier\'s own account, with only the fee for the platform', async () => {
+    const { carrier, load } = await booked();
+    await withAccount(carrier);
+    const hold = await freightPayment.createHold(load._id);
+    expect(lastHold()).toMatchObject({ amount: 100000, capture_method: 'manual', transfer_data: { destination: 'acct_7' }, application_fee_amount: 2000 });
+    const payment = await Payment.findOne({ stripePaymentIntentId: hold.paymentIntentId });
+    expect(payment.route).toBe('direct');
+
+    // charged after delivery: Stripe pays the carrier as part of the charge, the platform sends nothing itself
+    await Payment.updateOne({ _id: payment._id }, { $set: { status: 'in_escrow' } });
+    await Load.updateOne({ _id: load._id }, { $set: { status: 'delivered' } });
+    expect(await freightPayment.settle(payment._id)).toMatchObject({ ok: true, status: 'released' });
+    expect(mockStripe.paymentIntents.capture.mock.calls[0][1]).toMatchObject({ amount_to_capture: 100000, application_fee_amount: 2000 });
+    expect(mockStripe.transfers.create).not.toHaveBeenCalled();
+    expect((await freightPayment.settle(payment._id)).code).toBe('not_payable'); // never twice
+  });
+
+  test('no payout account yet, or a factoring notice on file: the platform collects', async () => {
+    const a = await booked();
+    await freightPayment.createHold(a.load._id);
+    expect(lastHold().transfer_data).toBeUndefined();
+
+    const b = await booked();
+    await withAccount(b.carrier);
+    await FactoringAssignment.create({ carrier: b.carrier._id, factorCompanyName: 'Apex Capital', status: 'active' });
+    const hold = await freightPayment.createHold(b.load._id);
+    expect(lastHold().transfer_data).toBeUndefined();
+    expect((await Payment.findOne({ stripePaymentIntentId: hold.paymentIntentId })).route).toBe('platform');
+  });
+
+  test('a factoring notice that arrives after booking: the carrier gets nothing from the charge, the factor is owed', async () => {
+    const { carrier, load } = await booked();
+    await withAccount(carrier);
+    const hold = await freightPayment.createHold(load._id);
+    const payment = await Payment.findOne({ stripePaymentIntentId: hold.paymentIntentId });
+    await Payment.updateOne({ _id: payment._id }, { $set: { status: 'in_escrow' } });
+    await Load.updateOne({ _id: load._id }, { $set: { status: 'delivered' } });
+    await FactoringAssignment.create({ carrier: carrier._id, factorCompanyName: 'Apex Capital', status: 'active' });
+
+    expect(await freightPayment.settle(payment._id)).toMatchObject({ ok: true, status: 'captured' });
+    expect(mockStripe.paymentIntents.capture.mock.calls[0][1].application_fee_amount).toBe(100000); // all of it stays off the carrier's account
+    expect(mockStripe.transfers.create).not.toHaveBeenCalled();
+    expect(await Payment.findById(payment._id)).toMatchObject({ status: 'captured', payoutRoute: 'factor' });
+  });
+
+  test('a delivered load inside its hold window is not a case on the desk; one past it is', async () => {
+    const inside = await scene('in_escrow', { captureAfter: new Date(Date.now() + 3600 * 1000) });
+    const overdue = await scene('in_escrow', { captureAfter: new Date(Date.now() - 3 * 3600 * 1000) });
+    await Load.updateMany({ _id: { $in: [inside.load._id, overdue.load._id] } }, { $set: { status: 'delivered' } });
+    const cases = await desk.collectCases({});
+    expect(cases.some((c) => String(c.id) === String(inside.payment._id))).toBe(false);
+    expect(cases.some((c) => String(c.id) === String(overdue.payment._id))).toBe(true);
   });
 });

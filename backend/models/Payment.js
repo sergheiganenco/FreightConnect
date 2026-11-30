@@ -35,6 +35,13 @@ const PaymentSchema = new mongoose.Schema({
   stripeTransferId:      String,   // payout to carrier after delivery
   stripeChargeId:        String,
 
+  // Fixed when the hold is made (Stripe cannot redirect a charge later):
+  //   direct   = charged for the carrier's own Stripe account; the platform only receives its fee
+  //   platform = the platform collects and passes the money on (factoring notice, or no payout account yet)
+  route: { type: String, enum: ['direct', 'platform'], default: 'platform' },
+  // Set at delivery: the card is charged once this time has passed, unless the load is disputed first.
+  captureAfter: { type: Date, default: null },
+
   // Who a captured-but-unpaid payout belongs to, fixed at capture. 'factor' is permanent: the money
   // is owed to the factoring company and must never later be sent to the carrier.
   payoutRoute: { type: String, enum: ['carrier', 'factor', 'held'] },
@@ -53,6 +60,6 @@ const PaymentSchema = new mongoose.Schema({
 PaymentSchema.index({ loadId: 1 });
 PaymentSchema.index({ carrierId: 1, status: 1 });
 PaymentSchema.index({ shipperId: 1, status: 1 });
-PaymentSchema.index({ status: 1 });
+PaymentSchema.index({ status: 1, captureAfter: 1 });
 
 module.exports = mongoose.model('Payment', PaymentSchema);

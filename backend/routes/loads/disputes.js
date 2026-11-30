@@ -199,12 +199,10 @@ module.exports = (router, shared) => {
         adjustScore(load.acceptedBy, 'dispute_dismissed_cleared', 2).catch(() => {});
       }
 
-      // Execute the escrow money movement per the payout split. DORMANT until
-      // Stripe is configured AND the load has a funded escrow — otherwise a
-      // no-op (the decision + payout% are still recorded above).
+      // Charge the carrier's share of the card hold. Does nothing when payments are off or the load
+      // has no hold; the decision and the split are recorded above either way.
       try {
-        const escrowService = require('../../services/escrowService');
-        const settle = await escrowService.settleDisputeResolution(load._id, payoutPercent);
+        const settle = await require('../../services/freightPayment').settleDispute(load._id, payoutPercent);
         if (settle && settle.ok === false && !['stripe_unavailable', 'no_escrow'].includes(settle.code)) {
           console.warn('[resolve] escrow settlement:', settle.code, settle.error);
         }

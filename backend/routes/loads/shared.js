@@ -50,8 +50,7 @@ module.exports = (io) => {
 
     if (process.env.STRIPE_SECRET_KEY && payment.stripePaymentIntentId) {
       try {
-        const escrowService = require('../../services/escrowService');
-        await escrowService.cancelHold(payment.stripePaymentIntentId, reason);
+        await require('../../services/freightPayment').cancelHold(payment.stripePaymentIntentId);
       } catch (holdErr) {
         // The hold may still be live on the shipper's card. Do NOT record it as cancelled: leave the payment as it
         // is and tell the admins, so the record never says money was freed when it was not.

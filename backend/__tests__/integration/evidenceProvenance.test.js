@@ -187,7 +187,7 @@ describe('dwell events and detention from unverified positions', () => {
   test('approval of an unverified charge never triggers the off-session collection; a verified one still does', async () => {
     const prev = process.env.ENABLE_ACCESSORIAL_COLLECTION;
     process.env.ENABLE_ACCESSORIAL_COLLECTION = 'true';
-    const escrow = require('../../services/escrowService');
+    const escrow = require('../../services/accessorialPayment');
     const spy = jest.spyOn(escrow, 'collectAccessorialFromShipper').mockResolvedValue({ ok: false, code: 'stripe_unavailable' });
     const approve = (c) => request(app).put(`/api/loads/${load._id}/accessorials/${c._id}/approve`).set(bearer(shipper)).send({ evidenceHashShown: c.evidenceHash });
     try {

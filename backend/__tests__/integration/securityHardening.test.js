@@ -18,7 +18,7 @@ const EDIDocument = require('../../models/EDIDocument');
 const { transitionLoadStatus } = require('../../services/loadStateMachine');
 const { syncDetentionCharge } = require('../../services/detentionBillingService');
 const { recalculateDwellEvent } = require('../../services/detentionService');
-const { settleAccessorialCharge } = require('../../routes/paymentRoutes');
+const { settleAccessorialCharge } = require('../../services/accessorialPayment');
 
 const io = { to: () => ({ emit: () => {} }), emit: () => {} };
 function buildApp() {
@@ -313,7 +313,7 @@ describe('unverified detention is held for admin confirmation', () => {
     expect(s.ok).toBe(false);
     expect(s.held).toBe(true);
     expect((await chargeOf(charge._id)).status).toBe('approved');
-    const collect = await require('../../services/escrowService').collectAccessorialFromShipper(load._id, charge._id, { paymentIntents: { create: () => { throw new Error('must not reach Stripe'); } } });
+    const collect = await require('../../services/accessorialPayment').collectAccessorialFromShipper(load._id, charge._id, { paymentIntents: { create: () => { throw new Error('must not reach Stripe'); } } });
     expect(collect.ok).toBe(false);
     expect(collect.code).toBe('held_for_review');
   });

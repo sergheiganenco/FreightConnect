@@ -11,6 +11,7 @@ const User = require('../models/User');
 const { notifyUserSafe, notifyAdmins } = require('../utils/notifyUser');
 const { centsToDollars, calculatePlatformFee, calculateCarrierPayout } = require('./paymentValidator');
 const ledgerService = require('./ledgerService');
+const { HOLD_HOURS } = require('./freightPayment');
 
 /**
  * Path B — an off-session accessorial (detention) collection succeeded. Mark the
@@ -28,13 +29,9 @@ async function handleAccessorialCollected(pi) {
     charge.shipperPaymentIntentId = pi.id;
     await load.save();
   }
-  // Settle to the carrier. settleAccessorialCharge requires status 'approved'
-  // and is idempotent. Lazy-require breaks the paymentRoutes ↔ webhookHandler cycle.
+  // Settle to the carrier. settleAccessorialCharge requires status 'approved' and is idempotent.
   try {
-    const { settleAccessorialCharge } = require('../routes/paymentRoutes');
-    if (typeof settleAccessorialCharge === 'function') {
-      await settleAccessorialCharge(loadId, chargeId);
-    }
+    await require('./accessorialPayment').settleAccessorialCharge(loadId, chargeId);
   } catch (e) {
     console.error('[webhookHandler] accessorial settle after collection failed:', e.message);
   }
@@ -120,7 +117,7 @@ const HANDLERS = {
     await notifyUserSafe(payment.shipperId, {
       type: 'payment_hold_confirmed',
       title: 'Payment Hold Confirmed',
-      body: `$${displayAmount} held in escrow for Load #${loadId}`,
+      body: `$${displayAmount} is held on your card for Load #${loadId}. It is charged ${HOLD_HOURS} hours after delivery.`,
       link: `/dashboard/shipper/loads`,
       metadata: { loadId: loadId.toString(), amount: pi.amount },
     });
@@ -128,7 +125,7 @@ const HANDLERS = {
     await notifyUserSafe(payment.carrierId, {
       type: 'payment_hold_confirmed',
       title: 'Payment Secured',
-      body: `$${displayAmount} held in escrow — will be released on delivery confirmation.`,
+      body: `$${displayAmount} is held on the shipper's card. It is paid to you ${HOLD_HOURS} hours after delivery unless a dispute is filed.`,
       link: `/dashboard/carrier/loads`,
       metadata: { loadId: loadId.toString(), amount: pi.amount },
     });
