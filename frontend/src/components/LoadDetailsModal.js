@@ -1,9 +1,9 @@
 // src/components/LoadDetailsModal.js
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal, Paper, Typography, Button, Stack, DialogActions, Box,
-  Divider, TextField, Chip, CircularProgress, Collapse, Alert,
-  Tooltip, InputAdornment,
+  Divider, TextField, Chip, CircularProgress, Alert,
+  Tooltip,
   Dialog, DialogTitle, DialogContent,
 } from '@mui/material';
 import { MapContainer, TileLayer, Marker, Polyline, Popup } from 'react-leaflet';
@@ -11,8 +11,6 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import GavelIcon from '@mui/icons-material/Gavel';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import LockIcon from '@mui/icons-material/Lock';
 import StarIcon from '@mui/icons-material/Star';
 import EditIcon from '@mui/icons-material/Edit';
@@ -35,9 +33,11 @@ import PriceBreakdown from '../features/shared/PriceBreakdown';
 import OperationsSection from './loadDetails/OperationsSection';
 import ExceptionsSection from './loadDetails/ExceptionsSection';
 import DisputeSection from './loadDetails/DisputeSection';
+import StopsSection from './loadDetails/StopsSection';
+import BidsSection from './loadDetails/BidsSection';
 import {
-  brand, status as ST, semantic,
-  bidStatus as BID_ST, surface, text as T, shadow, tint, darkFieldSx, gradient,
+  brand, semantic,
+  surface, text as T, shadow, tint, gradient,
 } from '../theme/tokens';
 
 const CONFIDENCE_COLOR = { high: semantic.success, medium: semantic.warning, low: semantic.muted, none: '#475569' };
@@ -68,16 +68,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
   // ── Bidding state ───────────────────────────────────────────────
   const [suggestion, setSuggestion] = useState(null);
   const [suggLoading, setSuggLoading] = useState(false);
-  const [bids, setBids] = useState([]);
-  const [bidsLoading, setBidsLoading] = useState(false);
-  const [myBid, setMyBid] = useState(null);          // carrier's own bid on this load
-  const [bidAmount, setBidAmount] = useState('');
-  const [bidMsg, setBidMsg] = useState('');
-  const [bidSaving, setBidSaving] = useState(false);
-  const [bidError, setBidError] = useState('');
-  const [showBids, setShowBids] = useState(false);   // shipper accordion
   const [showBidForm, setShowBidForm] = useState(false); // carrier form toggle
-  const [counterInput, setCounterInput] = useState({}); // {[bidId]: amount}
   const [accepting, setAccepting] = useState(false);     // accept request in flight
   const [scheduleBlock, setScheduleBlock] = useState(null); // schedule-check result when the server would refuse the accept
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -86,30 +77,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
   const [cancelError, setCancelError] = useState('');
   const noticeTargetRef = useRef(null);                  // panel to scroll to when a notice is passed in
   const bidSectionRef = useRef(null);                    // scroll target for "Place Bid"
-
-  // ── Multi-stop state ────────────────────────────────────────────
-  const [stops, setStops] = useState(loadState.stops || []);
-  const [stopUpdating, setStopUpdating] = useState(null); // index being updated
-
-  const fetchStops = useCallback(async () => {
-    try {
-      const { data } = await api.get(`/loads/${loadState._id}/stops`);
-      setStops(data.stops || []);
-    } catch { /* non-critical */ }
-  }, [loadState._id]);
-
-  useEffect(() => {
-    if ((loadState.stops?.length || 0) > 0) fetchStops();
-  }, [loadState._id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleStopStatus = async (idx, status) => {
-    setStopUpdating(idx);
-    try {
-      await api.put(`/loads/${loadState._id}/stops/${idx}/status`, { status });
-      fetchStops();
-    } catch { /* non-critical */ }
-    setStopUpdating(null);
-  };
 
   // ── Live carrier location ────────────────────────────────────────
   const [carrierPos, setCarrierPos] = useState(
@@ -147,21 +114,8 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
     };
     const s = getSocket();
     if (s) s.on('loadStatusUpdated', handler);
-
-    // Bid accepted notification
-    const bidHandler = ({ loadId }) => {
-      if (loadId === loadState._id) {
-        setLoadState((prev) => ({ ...prev, status: 'accepted' }));
-        fetchBids();
-      }
-    };
-    if (s) s.on('bid:accepted', bidHandler);
-
-    return () => {
-      if (s) s.off('loadStatusUpdated', handler);
-      if (s) s.off('bid:accepted', bidHandler);
-    };
-  }, [loadState._id]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { if (s) s.off('loadStatusUpdated', handler); };
+  }, [loadState._id]);
 
   // ── Fetch route ─────────────────────────────────────────────────
   useEffect(() => {
@@ -187,27 +141,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
       .finally(() => setSuggLoading(false));
   }, [loadState._id, loadState.status]);
 
-  // ── Fetch bids ──────────────────────────────────────────────────
-  const fetchBids = useCallback(async () => {
-    setBidsLoading(true);
-    setBidError('');
-    try {
-      const { data } = await api.get(`/bids/load/${loadState._id}`);
-      setBids(Array.isArray(data) ? data : []);
-      if (userRole === 'carrier') {
-        const own = (Array.isArray(data) ? data : []).find((b) => b.status !== 'withdrawn');
-        setMyBid(own || null);
-        if (own) setBidAmount(String(own.counterAmount || own.amount));
-      }
-    } catch (err) {
-      console.error('fetchBids error:', err);
-      setBidError('Could not load bid details. Please try refreshing.');
-    }
-    setBidsLoading(false);
-  }, [loadState._id, userRole]);
-
-  useEffect(() => { fetchBids(); }, [fetchBids]);
-
   // ── Role flags ──────────────────────────────────────────────────
   const isOwner = userRole === 'shipper';
   const isCarrier = userRole === 'carrier';
@@ -222,44 +155,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
   // ── Operational: load this carrier's accepted load? ─────────────
   const isAssignedLoad = ['accepted', 'in-transit', 'delivered'].includes(loadState.status);
 
-
-  // ── Carrier: place / update bid ─────────────────────────────────
-  const handlePlaceBid = async () => {
-    if (!bidAmount || Number(bidAmount) <= 0) return;
-    setBidSaving(true);
-    setBidError('');
-    try {
-      await api.post('/bids', { loadId: loadState._id, amount: Number(bidAmount), message: bidMsg });
-      setOk('Bid placed!');
-      setShowBidForm(false);
-      fetchBids();
-    } catch (err) {
-      setBidError(err.response?.data?.error || 'Failed to place bid');
-    }
-    setBidSaving(false);
-  };
-
-  // ── Carrier: accept shipper counter ────────────────────────────
-  const handleAcceptCounter = async (bidId) => {
-    try {
-      await api.put(`/bids/${bidId}/accept-counter`);
-      setOk('Counter accepted! Load is now yours.');
-      fetchBids();
-      setLoadState((p) => ({ ...p, status: 'accepted' }));
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed');
-    }
-  };
-
-  // ── Carrier: withdraw ───────────────────────────────────────────
-  const handleWithdraw = async (bidId) => {
-    try {
-      await api.delete(`/bids/${bidId}`);
-      setMyBid(null);
-      setOk('Bid withdrawn.');
-      fetchBids();
-    } catch { setError('Failed to withdraw bid'); }
-  };
 
   // ── Decline a tender offer (carrier) ───────────────────────────
   const declineOffer = async () => {
@@ -310,7 +205,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
         try {
           const { data } = await api.get(`/loads/${loadState._id}`);
           setLoadState((prev) => ({ ...prev, ...data }));
-          if (data.stops) setStops(data.stops);
         } catch { /* the message above already tells them to review */ }
       }
     } finally {
@@ -325,40 +219,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
     setTimeout(() => {
       bidSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 50);
-  };
-
-  // ── Shipper: accept bid ─────────────────────────────────────────
-  const handleAcceptBid = async (bidId) => {
-    try {
-      const { data } = await api.put(`/bids/${bidId}/accept`);
-      setOk(`Bid accepted at $${data.finalAmount?.toLocaleString()}!`);
-      setLoadState((p) => ({ ...p, status: 'accepted' }));
-      onLoadAccepted?.(loadState._id);
-      fetchBids();
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to accept bid');
-    }
-  };
-
-  // ── Shipper: reject bid ─────────────────────────────────────────
-  const handleRejectBid = async (bidId) => {
-    try {
-      await api.put(`/bids/${bidId}/reject`);
-      fetchBids();
-    } catch { setError('Failed to reject bid'); }
-  };
-
-  // ── Shipper: counter bid ────────────────────────────────────────
-  const handleCounterBid = async (bidId) => {
-    const amt = counterInput[bidId];
-    if (!amt || Number(amt) <= 0) return;
-    try {
-      await api.put(`/bids/${bidId}/counter`, { counterAmount: Number(amt) });
-      setCounterInput((p) => ({ ...p, [bidId]: '' }));
-      fetchBids();
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to counter');
-    }
   };
 
   // ── Helpers ─────────────────────────────────────────────────────
@@ -380,7 +240,6 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
     return () => clearTimeout(t);
   }, [notice]);
 
-  const pendingBids = bids.filter((b) => ['pending', 'countered'].includes(b.status));
   // ── Render ───────────────────────────────────────────────────────
   return (
     <Modal open={!!load} onClose={onClose}
@@ -679,317 +538,12 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
 
         <Divider sx={{ my: 2, borderColor: surface.glassBorder }} />
 
-        {/* ── Multi-Stop Progress ── */}
-        {stops.length > 0 && (
-          <Box mb={2}>
-            <Typography variant="subtitle1" fontWeight={700} mb={1.5}>
-              Stops ({stops.length})
-            </Typography>
-            <Box sx={{ position: 'relative', pl: 3 }}>
-              {/* Vertical line */}
-              <Box sx={{
-                position: 'absolute', left: 10, top: 6, bottom: 6,
-                width: 2, bgcolor: surface.indigoBorderLight, borderRadius: 1,
-              }} />
+        <StopsSection load={loadState} userRole={userRole} />
 
-              {stops.map((stop, idx) => {
-                const STOP_COLOR = {
-                  pending:   semantic.muted,
-                  arrived:   semantic.warning,
-                  departed:  semantic.success,
-                  skipped:   ST.disputed,
-                };
-                const color = STOP_COLOR[stop.status] || semantic.muted;
-                return (
-                  <Box key={idx} sx={{ display: 'flex', alignItems: 'flex-start', mb: 2, position: 'relative' }}>
-                    {/* Stop dot */}
-                    <Box sx={{
-                      position: 'absolute', left: -18, top: 4,
-                      width: 16, height: 16, borderRadius: '50%',
-                      bgcolor: color, border: '2px solid #fff',
-                      boxShadow: `0 0 0 2px ${color}44`,
-                      flexShrink: 0,
-                    }} />
-                    <Box flex={1}>
-                      <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
-                        <Typography variant="body2" fontWeight={700}>
-                          Stop {stop.sequence} — {stop.type === 'pickup' ? 'Pickup' : 'Delivery'}
-                        </Typography>
-                        <Chip
-                          label={stop.status}
-                          size="small"
-                          sx={{
-                            bgcolor: `${color}22`, color, fontWeight: 700,
-                            fontSize: '0.65rem', textTransform: 'capitalize',
-                          }}
-                        />
-                      </Stack>
-                      <Typography variant="caption" sx={{ color: T.secondary, display: 'block' }}>
-                        {stop.address}
-                      </Typography>
-                      {stop.timeWindow?.start && (
-                        <Typography variant="caption" sx={{ color: T.secondary, display: 'block' }}>
-                          Window: {new Date(stop.timeWindow.start).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
-                          {stop.timeWindow.end && ` → ${new Date(stop.timeWindow.end).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}`}
-                        </Typography>
-                      )}
-                      {stop.contactName && (
-                        <Typography variant="caption" sx={{ color: T.secondary, display: 'block' }}>
-                          Contact: {stop.contactName}{stop.contactPhone ? ` · ${stop.contactPhone}` : ''}
-                        </Typography>
-                      )}
-                      {stop.arrivedAt && (
-                        <Typography variant="caption" sx={{ color: semantic.warning, display: 'block' }}>
-                          Arrived: {new Date(stop.arrivedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
-                        </Typography>
-                      )}
-                      {stop.departedAt && (
-                        <Typography variant="caption" sx={{ color: semantic.success, display: 'block' }}>
-                          Departed: {new Date(stop.departedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
-                        </Typography>
-                      )}
-
-                      {/* Carrier actions */}
-                      {isCarrier && ['accepted', 'in-transit'].includes(loadState.status) && stop.status !== 'departed' && stop.status !== 'skipped' && (
-                        <Stack direction="row" spacing={0.5} mt={0.5} flexWrap="wrap">
-                          {stop.status === 'pending' && (
-                            <Button
-                              size="small" variant="outlined"
-                              disabled={stopUpdating === idx}
-                              onClick={() => handleStopStatus(idx, 'arrived')}
-                              sx={{ fontSize: '0.72rem', borderRadius: 9999, borderColor: semantic.warning, color: semantic.warning, py: 0.25 }}
-                            >
-                              {stopUpdating === idx ? <CircularProgress size={12} /> : 'Mark Arrived'}
-                            </Button>
-                          )}
-                          {stop.status === 'arrived' && (
-                            <Button
-                              size="small" variant="outlined"
-                              disabled={stopUpdating === idx}
-                              onClick={() => handleStopStatus(idx, 'departed')}
-                              sx={{ fontSize: '0.72rem', borderRadius: 9999, borderColor: semantic.success, color: semantic.success, py: 0.25 }}
-                            >
-                              {stopUpdating === idx ? <CircularProgress size={12} /> : 'Mark Departed'}
-                            </Button>
-                          )}
-                          <Button
-                            size="small" variant="text"
-                            disabled={stopUpdating === idx}
-                            onClick={() => handleStopStatus(idx, 'skipped')}
-                            sx={{ fontSize: '0.72rem', borderRadius: 9999, color: semantic.muted, py: 0.25 }}
-                          >
-                            Skip
-                          </Button>
-                        </Stack>
-                      )}
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Box>
-            <Divider sx={{ mt: 1, borderColor: surface.glassBorder }} />
-          </Box>
-        )}
-
-        {/* ── Carrier bidding section ── */}
-        {isCarrier && isOpen && !isTender && (
-          <Box mb={2} ref={bidSectionRef}>
-            <Stack direction="row" alignItems="center" spacing={1} mb={1}>
-              <GavelIcon sx={{ fontSize: 18, color: brand.indigoLight }} />
-              <Typography variant="subtitle1" fontWeight={700}>Bidding</Typography>
-              {bidsLoading && <CircularProgress size={16} sx={{ ml: 1 }} />}
-            </Stack>
-
-            {bidError && <Alert severity="error" sx={{ mb: 1.5 }}>{bidError}</Alert>}
-
-            {/* Existing bid status */}
-            {myBid && (
-              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: surface.indigoTint, border: `1px solid ${surface.indigoBorder}`, mb: 1.5 }}>
-                <Typography variant="body2" fontWeight={700}>
-                  Your bid: ${myBid.amount?.toLocaleString()} — <span style={{ textTransform: 'capitalize' }}>{myBid.status}</span>
-                </Typography>
-                {myBid.status === 'countered' && (
-                  <>
-                    <Typography variant="body2" sx={{ color: semantic.warning, mt: 0.5 }}>
-                      Shipper countered: ${myBid.counterAmount?.toLocaleString()}
-                    </Typography>
-                    <Stack direction="row" spacing={1} mt={1}>
-                      <Button size="small" variant="contained"
-                              sx={{ bgcolor: semantic.success, color: '#000', fontWeight: 700, borderRadius: 9999 }}
-                              onClick={() => handleAcceptCounter(myBid._id)}>
-                        Accept Counter
-                      </Button>
-                      <Button size="small" variant="outlined" color="error"
-                              sx={{ borderRadius: 9999 }}
-                              onClick={() => handleWithdraw(myBid._id)}>
-                        Withdraw
-                      </Button>
-                    </Stack>
-                  </>
-                )}
-                {myBid.status === 'pending' && (
-                  <Button size="small" variant="text" color="error" sx={{ mt: 0.5 }}
-                          onClick={() => handleWithdraw(myBid._id)}>
-                    Withdraw bid
-                  </Button>
-                )}
-              </Box>
-            )}
-
-            {/* Bid form */}
-            {(!myBid || myBid.status === 'rejected' || myBid.status === 'withdrawn') && (
-              <>
-                <Button
-                  size="small"
-                  variant={showBidForm ? 'outlined' : 'contained'}
-                  startIcon={<GavelIcon />}
-                  onClick={() => setShowBidForm((v) => !v)}
-                  endIcon={showBidForm ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                  sx={{ borderRadius: 9999, bgcolor: showBidForm ? 'transparent' : brand.indigo, mb: 1 }}
-                >
-                  {myBid ? 'Place New Bid' : 'Place a Bid'}
-                </Button>
-                <Collapse in={showBidForm}>
-                  <Stack spacing={1.5} sx={{ mt: 1, p: 2, borderRadius: 2, bgcolor: surface.indigoTintLight, border: `1px solid ${surface.indigoBorderLight}` }}>
-                    {suggestion?.suggested && (
-                      <Typography variant="caption" sx={{ color: T.secondary }}>
-                        Suggested market rate: ${suggestion.suggested.toLocaleString()} · Click to pre-fill
-                        <Button size="small" sx={{ ml: 1, p: 0, minWidth: 0, textDecoration: 'underline' }}
-                                onClick={() => setBidAmount(String(suggestion.suggested))}>
-                          Use
-                        </Button>
-                      </Typography>
-                    )}
-                    <TextField
-                      label="Your bid amount"
-                      type="number"
-                      value={bidAmount}
-                      onChange={(e) => setBidAmount(e.target.value)}
-                      size="small"
-                      sx={darkFieldSx}
-                      InputProps={{
-                        startAdornment: <InputAdornment position="start">$</InputAdornment>,
-                      }}
-                    />
-                    <TextField
-                      label="Note (optional)"
-                      value={bidMsg}
-                      onChange={(e) => setBidMsg(e.target.value)}
-                      size="small"
-                      multiline
-                      maxRows={2}
-                      placeholder="Why should they choose you?"
-                      sx={darkFieldSx}
-                    />
-                    {bidError && <Alert severity="error" sx={{ py: 0 }}>{bidError}</Alert>}
-                    <Button
-                      variant="contained"
-                      onClick={handlePlaceBid}
-                      disabled={bidSaving || !bidAmount}
-                      sx={{ bgcolor: brand.indigo, borderRadius: 9999, fontWeight: 700 }}
-                    >
-                      {bidSaving ? <CircularProgress size={18} /> : 'Submit Bid'}
-                    </Button>
-                  </Stack>
-                </Collapse>
-              </>
-            )}
-          </Box>
-        )}
-
-        {/* ── Shipper: view bids ── */}
-        {isOwner && !isTender && (
-          <Box mb={2}>
-            <Button
-              variant="text"
-              startIcon={<GavelIcon />}
-              endIcon={showBids ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-              onClick={() => setShowBids((v) => !v)}
-              sx={{ fontWeight: 700, mb: 1 }}
-            >
-              Bids ({pendingBids.length} active{bids.length > pendingBids.length ? `, ${bids.length - pendingBids.length} resolved` : ''})
-            </Button>
-            <Collapse in={showBids}>
-              {bidsLoading && <CircularProgress size={20} />}
-              {bidError && <Alert severity="error" sx={{ mb: 1 }}>{bidError}</Alert>}
-              {!bidsLoading && bids.length === 0 && !bidError && (
-                <Typography variant="body2" sx={{ color: T.muted, pl: 1 }}>
-                  No bids yet.
-                </Typography>
-              )}
-              {bids.map((bid) => (
-                <Box key={bid._id}
-                     sx={{ p: 2, mb: 1, borderRadius: 2, border: `1px solid ${surface.glassBorder}`, bgcolor: surface.glassLight }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                    <Box>
-                      <Typography variant="body2" fontWeight={700}>
-                        {bid.carrierId?.companyName || bid.carrierId?.name} — ${bid.amount?.toLocaleString()}
-                      </Typography>
-                      {bid.message && (
-                        <Typography variant="caption" sx={{ color: T.secondary, display: 'block' }}>
-                          "{bid.message}"
-                        </Typography>
-                      )}
-                      <Chip
-                        label={bid.status}
-                        size="small"
-                        sx={{
-                          mt: 0.5,
-                          bgcolor: tint(BID_ST[bid.status] || BID_ST.pending, 0.13),
-                          color: BID_ST[bid.status] || BID_ST.pending,
-                          fontWeight: 700,
-                          textTransform: 'capitalize',
-                          fontSize: '0.68rem',
-                        }}
-                      />
-                    </Box>
-                    {isOpen && ['pending', 'countered'].includes(bid.status) && (
-                      <Stack spacing={1} alignItems="flex-end">
-                        {bid.status !== 'countered' && (
-                          <>
-                            <Stack direction="row" spacing={0.75}>
-                              <Button size="small" variant="contained"
-                                      sx={{ bgcolor: semantic.success, color: '#000', fontWeight: 700, borderRadius: 9999, fontSize: '0.72rem' }}
-                                      onClick={() => handleAcceptBid(bid._id)}>
-                                Accept
-                              </Button>
-                              <Button size="small" variant="outlined" color="error"
-                                      sx={{ borderRadius: 9999, fontSize: '0.72rem' }}
-                                      onClick={() => handleRejectBid(bid._id)}>
-                                Reject
-                              </Button>
-                            </Stack>
-                            <Stack direction="row" spacing={0.75} alignItems="center">
-                              <TextField
-                                size="small"
-                                placeholder="Counter $"
-                                type="number"
-                                value={counterInput[bid._id] || ''}
-                                onChange={(e) => setCounterInput((p) => ({ ...p, [bid._id]: e.target.value }))}
-                                sx={{ width: 110, ...darkFieldSx }}
-                                InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-                              />
-                              <Button size="small" variant="outlined"
-                                      sx={{ borderRadius: 9999, fontSize: '0.72rem', borderColor: semantic.warning, color: semantic.warning }}
-                                      onClick={() => handleCounterBid(bid._id)}>
-                                Counter
-                              </Button>
-                            </Stack>
-                          </>
-                        )}
-                        {bid.status === 'countered' && (
-                          <Typography variant="caption" sx={{ color: semantic.warning }}>
-                            Awaiting carrier response to ${bid.counterAmount?.toLocaleString()}
-                          </Typography>
-                        )}
-                      </Stack>
-                    )}
-                  </Stack>
-                </Box>
-              ))}
-            </Collapse>
-          </Box>
-        )}
+        <Box ref={bidSectionRef}>
+          <BidsSection load={loadState} setLoad={setLoadState} userRole={userRole} suggestion={suggestion}
+            formOpen={showBidForm} setFormOpen={setShowBidForm} onOk={setOk} onError={setError} onLoadAccepted={onLoadAccepted} />
+        </Box>
 
         {/* ── Shipper: where the payment stands ── */}
         {isOwner && loadState.status === 'accepted' && loadState.escrowFunded && (
