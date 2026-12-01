@@ -97,8 +97,9 @@ router.put('/me', auth, profileValidation, validate, async (req, res) => {
           type: type || undefined,
           status: 'active'
         });
-      } else if (company.name !== companyName) {
-        // If name was changed but normalized matches (e.g. LLC added/removed)
+      } else if (String(company._id) === String(user.companyId) && company.name !== companyName) {
+        // Own company, same normalized name (e.g. LLC added/removed). A record that belongs to
+        // another account is joined as at signup, never rewritten.
         company.name = companyName;
         if (typeof mcNumber !== 'undefined') company.mcNumber = mcNumber;
         if (typeof dotNumber !== 'undefined') company.dotNumber = dotNumber;

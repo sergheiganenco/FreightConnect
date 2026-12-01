@@ -28,7 +28,8 @@ const signupValidation = [
     .matches(/[a-z]/).withMessage("Password must contain at least one lowercase letter")
     .matches(/[0-9]/).withMessage("Password must contain at least one number")
     .matches(/[!@#$%^&*(),.?":{}|<>]/).withMessage("Password must contain at least one special character"),
-  body("role").isIn(["carrier", "shipper", "admin"]).withMessage("Role must be carrier, shipper, or admin"),
+  // Never "admin": an admin account is made by an existing admin (adminRoutes), not by signing up.
+  body("role").isIn(["carrier", "shipper"]).withMessage("Role must be carrier or shipper"),
   body("companyName")
     .if(body("role").isIn(["carrier", "shipper"]))
     .trim()
@@ -366,6 +367,8 @@ router.post('/mfa/setup', auth, async (req, res) => {
     }
     const user = await User.findById(req.user.userId).select('+mfa.secret');
     if (!user) return res.status(404).json({ error: 'User not found' });
+    // A new secret would switch the protection off without a code. Turning it off needs a code (/mfa/disable).
+    if (user.mfa?.enabled) return res.status(409).json({ error: 'Two-step sign-in is already on. Turn it off first to set it up again.' });
 
     const { base32, otpauthUrl } = mfaService.generateSecret(user.email);
     user.mfa.secret = base32;

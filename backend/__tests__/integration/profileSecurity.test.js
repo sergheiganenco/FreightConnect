@@ -91,3 +91,27 @@ describe('POST /api/users/team', () => {
     expect(login.body.user.mustChangePassword).toBe(true);
   });
 });
+
+describe('account takeover paths', () => {
+  test('nobody signs up as an admin', async () => {
+    const r = await request(app).post('/api/users/signup').send({ name: 'Eve', email: `eve-${Date.now()}@x.com`, password: 'Str0ng!Pass', role: 'admin' });
+    expect(r.status).toBe(400);
+    expect(await User.countDocuments({ role: 'admin' })).toBe(0);
+  });
+
+  test('two-step sign-in that is on cannot be reset without a code', async () => {
+    const user = await createTestUser({ role: 'shipper' });
+    await User.updateOne({ _id: user._id }, { $set: { 'mfa.enabled': true, 'mfa.secret': 'OLDSECRET' } });
+    const r = await request(app).post('/api/users/mfa/setup').set('Authorization', `Bearer ${generateToken(user)}`);
+    expect([409, 503]).toContain(r.status); // 503 when the two-step library is not installed
+    expect((await User.findById(user._id).select('+mfa.secret')).mfa).toMatchObject({ enabled: true, secret: 'OLDSECRET' });
+  });
+
+  test('taking another company\'s name does not rewrite that company\'s record', async () => {
+    const Company = require('../../models/Company');
+    const victim = await Company.create({ name: 'Blue Line Freight', normalized: require('../../utils/companyNormalize')('Blue Line Freight'), mcNumber: 'MC111', type: 'carrier', status: 'active' });
+    const eve = await createTestUser({ role: 'shipper', companyRole: 'owner', companyName: 'Eve Co' });
+    await put(generateToken(eve), { companyName: 'BLUE LINE FREIGHT', mcNumber: 'MC999', type: 'shipper' });
+    expect(await Company.findById(victim._id)).toMatchObject({ name: 'Blue Line Freight', mcNumber: 'MC111', type: 'carrier' });
+  });
+});
