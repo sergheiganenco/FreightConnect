@@ -97,15 +97,9 @@ router.put('/me', auth, profileValidation, validate, async (req, res) => {
           type: type || undefined,
           status: 'active'
         });
-      } else if (String(company._id) === String(user.companyId) && company.name !== companyName) {
-        // Own company, same normalized name (e.g. LLC added/removed). A record that belongs to
-        // another account is joined as at signup, never rewritten.
-        company.name = companyName;
-        if (typeof mcNumber !== 'undefined') company.mcNumber = mcNumber;
-        if (typeof dotNumber !== 'undefined') company.dotNumber = dotNumber;
-        if (typeof type !== 'undefined') company.type = type;
-        await company.save();
       }
+      // An existing record is only linked to, as at signup. It may be shared with other accounts, so it
+      // is never edited from a profile; admins edit company records.
       user.companyId = company._id;
       user.companyName = company.name;
     }

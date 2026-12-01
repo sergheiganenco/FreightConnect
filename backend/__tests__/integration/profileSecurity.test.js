@@ -115,3 +115,12 @@ describe('account takeover paths', () => {
     expect(await Company.findById(victim._id)).toMatchObject({ name: 'Blue Line Freight', mcNumber: 'MC111', type: 'carrier' });
   });
 });
+
+test('a second profile save, once linked to that company, still does not rewrite its record', async () => {
+  const Company = require('../../models/Company');
+  const victim = await Company.create({ name: 'Red Line Freight', normalized: require('../../utils/companyNormalize')('Red Line Freight'), mcNumber: 'MC111', type: 'carrier', status: 'active' });
+  const eve = await createTestUser({ role: 'shipper', companyRole: 'owner', companyName: 'Eve Co' });
+  await put(generateToken(eve), { companyName: 'Red Line Freight' });
+  await put(generateToken(eve), { companyName: 'RED LINE FREIGHT', mcNumber: 'MC999', type: 'shipper' });
+  expect(await Company.findById(victim._id)).toMatchObject({ name: 'Red Line Freight', mcNumber: 'MC111', type: 'carrier' });
+});
