@@ -159,7 +159,7 @@ async function collectCases({ adminId, env = process.env } = {}) {
     }))),
     ...waitingFees.flatMap((l) => l.accessorialCharges.filter(uncollectedFee).map((c) => ({
       kind: 'payout', id: c._id, title: `Approved fee not collected from the shipper: ${c.type}, ${money(c.amountCents)}`, detail: l.title,
-      severity: 'high', ageHours: age(c.approvedAt), link: '/dashboard/admin/ledger',
+      severity: 'high', ageHours: age(c.approvedAt), link: null, // no money has moved yet, so the ledger has nothing to show
       proposal: review(`${uncollectedFeeReason(c, env)} The carrier is not paid until the shipper's money is in.`),
     }))),
     ...unpaidFees.flatMap((l) => l.accessorialCharges.filter((c) => c.status === 'approved' && c.shipperPaymentStatus === 'collected').map((c) => ({
