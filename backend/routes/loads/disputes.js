@@ -218,8 +218,8 @@ module.exports = (router, shared) => {
       // not move the money must reach a person: the load is resolved, so nothing retries it.
       const settle = await require('../../services/freightPayment').settleDispute(load._id, payoutPercent)
         .catch((e) => ({ ok: false, code: 'error', error: e.message }));
-      // 'not_in_escrow' has already told the admins when the money had moved.
-      if (!settle.ok && !['stripe_unavailable', 'no_escrow', 'not_in_escrow'].includes(settle.code)) {
+      // 'not_held' has already told the admins when the money had moved.
+      if (!settle.ok && !['stripe_unavailable', 'no_hold', 'not_held'].includes(settle.code)) {
         console.warn('[resolve] the dispute decision was not paid:', settle.code, settle.error);
         await notifyAdmins({
           type: 'payment:dispute_settlement_failed',

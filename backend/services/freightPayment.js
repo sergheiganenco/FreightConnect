@@ -492,9 +492,9 @@ async function settleDispute(loadId, carrierPayoutPercent, stripeClient) {
   const stripe = stripeClient || getStripe();
   if (!stripe) return { ok: false, code: 'stripe_unavailable' };
   const load = await Load.findById(loadId).select('escrowPaymentIntentId');
-  if (!load || !load.escrowPaymentIntentId) return { ok: false, code: 'no_escrow' };
+  if (!load || !load.escrowPaymentIntentId) return { ok: false, code: 'no_hold' };
   const payment = await Payment.findOne({ loadId, stripePaymentIntentId: load.escrowPaymentIntentId });
-  if (!payment) return { ok: false, code: 'no_escrow' };
+  if (!payment) return { ok: false, code: 'no_hold' };
 
   if (payment.status !== 'in_escrow') {
     // The money already moved: a split now needs a refund or a reversal that a person must decide.
@@ -507,7 +507,7 @@ async function settleDispute(loadId, carrierPayoutPercent, stripeClient) {
         metadata: { loadId, paymentId: payment._id, carrierPayoutPercent },
       });
     }
-    return { ok: false, code: 'not_in_escrow' };
+    return { ok: false, code: 'not_held' };
   }
 
   const pct = Math.max(0, Math.min(100, Number(carrierPayoutPercent)));

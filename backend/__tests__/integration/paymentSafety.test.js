@@ -286,7 +286,7 @@ describe('carrier payout that did not go out, and dispute splits', () => {
     // money already paid out: nothing is changed automatically
     const done = await scene('released');
     await Load.updateOne({ _id: done.load._id }, { $set: { escrowPaymentIntentId: done.payment.stripePaymentIntentId } });
-    expect((await freightPayment.settleDispute(done.load._id, 50)).code).toBe('not_in_escrow');
+    expect((await freightPayment.settleDispute(done.load._id, 50)).code).toBe('not_held');
     expect((await fresh(done.payment)).status).toBe('released');
   });
 });

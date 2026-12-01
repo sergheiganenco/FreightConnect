@@ -108,7 +108,7 @@ function assessVerificationLevel(user) {
   const permissions = {
     canBrowseLoads: true,
     canPostLoads: level >= 2 || !needPayment,  // payment method, once payments are on
-    escrowRequired: level < 3 || sv.firstLoadEscrowRequired,
+    holdRequired: level < 3 || sv.firstLoadEscrowRequired,
     maxActiveLoads: level >= 4 ? 999 : level >= 3 ? 50 : level >= 2 || !needPayment ? 10 : 0,
     canUsePreferredCarriers: level >= 3,
     canUseContracts: level >= 4,

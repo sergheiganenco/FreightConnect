@@ -45,7 +45,7 @@ describe('freightPayment.settleDispute', () => {
   test('a load with no card hold is left alone', async () => {
     const shipper = await createTestUser({ role: 'shipper' });
     const load = await createTestLoad(shipper._id, { status: 'resolved' });
-    expect(await freightPayment.settleDispute(load._id, 60, fakeStripe())).toMatchObject({ ok: false, code: 'no_escrow' });
+    expect(await freightPayment.settleDispute(load._id, 60, fakeStripe())).toMatchObject({ ok: false, code: 'no_hold' });
   });
 
   test('60% to the carrier: only that share is charged, straight to the carrier; nothing is refunded', async () => {

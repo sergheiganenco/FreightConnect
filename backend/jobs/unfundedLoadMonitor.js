@@ -24,8 +24,8 @@ const { notifyUserSafe } = require('../utils/notifyUser');
 
 const DEADLINE_HOURS = Number(process.env.ESCROW_FUND_DEADLINE_HOURS || 24);
 
-async function runEscrowExpiryCheck() {
-  console.log('[EscrowExpiry] Running unfunded-escrow check...');
+async function runUnfundedLoadCheck() {
+  console.log('[UnfundedLoad] Running unfunded-escrow check...');
   try {
     const cutoff = new Date(Date.now() - DEADLINE_HOURS * 3600 * 1000);
 
@@ -47,7 +47,7 @@ async function runEscrowExpiryCheck() {
           try {
             await require('../services/freightPayment').cancelHold(load.escrowPaymentIntentId);
           } catch (e) {
-            console.warn('[EscrowExpiry] cancelHold failed (non-fatal):', e.message);
+            console.warn('[UnfundedLoad] cancelHold failed (non-fatal):', e.message);
           }
         }
 
@@ -105,22 +105,22 @@ async function runEscrowExpiryCheck() {
         }
 
         expired++;
-        console.log(`[EscrowExpiry] Reopened load ${load._id} (unfunded ${DEADLINE_HOURS}h+)`);
+        console.log(`[UnfundedLoad] Reopened load ${load._id} (unfunded ${DEADLINE_HOURS}h+)`);
       } catch (itemErr) {
-        console.error(`[EscrowExpiry] Failed for load ${load._id}:`, itemErr.message);
+        console.error(`[UnfundedLoad] Failed for load ${load._id}:`, itemErr.message);
       }
     }
 
-    console.log(`[EscrowExpiry] Check complete. Reopened ${expired} unfunded load(s).`);
+    console.log(`[UnfundedLoad] Check complete. Reopened ${expired} unfunded load(s).`);
   } catch (err) {
-    console.error('[EscrowExpiry] Fatal:', err.message);
+    console.error('[UnfundedLoad] Fatal:', err.message);
   }
 }
 
 function start() {
   // Every 30 minutes.
-  cron.schedule('*/30 * * * *', runEscrowExpiryCheck);
-  console.log(`[EscrowExpiry] Scheduled — runs every 30 min (deadline ${DEADLINE_HOURS}h)`);
+  cron.schedule('*/30 * * * *', runUnfundedLoadCheck);
+  console.log(`[UnfundedLoad] Scheduled — runs every 30 min (deadline ${DEADLINE_HOURS}h)`);
 }
 
-module.exports = { start, runEscrowExpiryCheck };
+module.exports = { start, runUnfundedLoadCheck };

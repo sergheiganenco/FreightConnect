@@ -117,7 +117,7 @@ export default function CarrierPayments() {
 
   // Compute summary stats from loaded payments
   const earned   = payments.filter(p => p.status === 'released').reduce((s, p) => s + (p.carrierPayout || 0), 0);
-  const inEscrow = payments.filter(p => p.status === 'in_escrow').reduce((s, p) => s + (p.carrierPayout || 0), 0);
+  const held = payments.filter(p => p.status === 'in_escrow').reduce((s, p) => s + (p.carrierPayout || 0), 0);
   const pending  = payments.filter(p => p.status === 'pending').length;
 
   const fmt = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -205,7 +205,7 @@ export default function CarrierPayments() {
         <SummaryCard
           icon={<HourglassEmptyIcon />}
           label="In Escrow"
-          value={fmt(inEscrow)}
+          value={fmt(held)}
           sub="awaiting delivery confirmation"
           color={chart.gold}
         />

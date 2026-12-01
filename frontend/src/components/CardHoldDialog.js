@@ -1,4 +1,4 @@
-// src/components/FundEscrowDialog.js
+// src/components/CardHoldDialog.js
 //
 // Shipper "Fund Escrow" flow — authorizes a manual-capture Stripe PaymentIntent
 // so funds are held (not captured) until delivery. Gracefully degrades when the
@@ -113,7 +113,7 @@ function CheckoutForm({ onAuthorized, onCancel, mandateAccepted }) {
   );
 }
 
-export default function FundEscrowDialog({ open, onClose, loadId, onFunded }) {
+export default function CardHoldDialog({ open, onClose, loadId, onFunded }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [clientSecret, setClientSecret] = useState('');

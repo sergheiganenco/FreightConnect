@@ -12,7 +12,7 @@ require('../setup');
 const mongoose = require('mongoose');
 const { createTestUser, createTestLoad } = require('../helpers');
 const Load = require('../../models/Load');
-const escrowService = require('../../services/accessorialPayment');
+const accessorialPayment = require('../../services/accessorialPayment');
 
 function fakeStripe(behavior) {
   const calls = [];
@@ -49,14 +49,14 @@ async function loadWithDetention(shipper, carrier, amountCents = 15000) {
   return { load, chargeId: load.accessorialCharges[0]._id };
 }
 
-describe('escrowService.collectAccessorialFromShipper', () => {
+describe('accessorialPayment.collectAccessorialFromShipper', () => {
   test('successful off-session charge → ok, with correct Stripe params + idempotency key', async () => {
     const shipper = await shipperWithCard();
     const carrier = await createTestUser({ role: 'carrier' });
     const { load, chargeId } = await loadWithDetention(shipper, carrier, 15000);
     const stripe = fakeStripe(() => ({ id: 'pi_1', status: 'succeeded' }));
 
-    const r = await escrowService.collectAccessorialFromShipper(load._id, chargeId, stripe);
+    const r = await accessorialPayment.collectAccessorialFromShipper(load._id, chargeId, stripe);
 
     expect(r.ok).toBe(true);
     expect(r.paymentIntentId).toBe('pi_1');
@@ -77,7 +77,7 @@ describe('escrowService.collectAccessorialFromShipper', () => {
     const { load, chargeId } = await loadWithDetention(shipper, carrier);
     const stripe = fakeStripe(() => ({ id: 'pi_2', status: 'requires_action', client_secret: 'cs_2' }));
 
-    const r = await escrowService.collectAccessorialFromShipper(load._id, chargeId, stripe);
+    const r = await accessorialPayment.collectAccessorialFromShipper(load._id, chargeId, stripe);
 
     expect(r.ok).toBe(false);
     expect(r.requiresAction).toBe(true);
@@ -96,7 +96,7 @@ describe('escrowService.collectAccessorialFromShipper', () => {
       throw err;
     });
 
-    const r = await escrowService.collectAccessorialFromShipper(load._id, chargeId, stripe);
+    const r = await accessorialPayment.collectAccessorialFromShipper(load._id, chargeId, stripe);
 
     expect(r.requiresAction).toBe(true);
     expect(r.clientSecret).toBe('cs_3');
@@ -114,7 +114,7 @@ describe('escrowService.collectAccessorialFromShipper', () => {
       throw err;
     });
 
-    const r = await escrowService.collectAccessorialFromShipper(load._id, chargeId, stripe);
+    const r = await accessorialPayment.collectAccessorialFromShipper(load._id, chargeId, stripe);
 
     expect(r.ok).toBe(false);
     expect(r.code).toBe('card_error');
@@ -127,7 +127,7 @@ describe('escrowService.collectAccessorialFromShipper', () => {
     const { load, chargeId } = await loadWithDetention(shipper, carrier);
     const stripe = fakeStripe(() => ({ id: 'pi_x', status: 'succeeded' }));
 
-    const r = await escrowService.collectAccessorialFromShipper(load._id, chargeId, stripe);
+    const r = await accessorialPayment.collectAccessorialFromShipper(load._id, chargeId, stripe);
 
     expect(r.ok).toBe(false);
     expect(r.code).toBe('no_payment_method');
@@ -143,7 +143,7 @@ describe('escrowService.collectAccessorialFromShipper', () => {
     const { load, chargeId } = await loadWithDetention(shipper, carrier);
     const stripe = fakeStripe(() => ({ id: 'pi_x', status: 'succeeded' }));
 
-    const r = await escrowService.collectAccessorialFromShipper(load._id, chargeId, stripe);
+    const r = await accessorialPayment.collectAccessorialFromShipper(load._id, chargeId, stripe);
 
     expect(r.ok).toBe(false);
     expect(r.code).toBe('no_mandate');

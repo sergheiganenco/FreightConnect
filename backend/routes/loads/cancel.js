@@ -6,7 +6,7 @@ const { notifyUserSafe } = require('../../utils/notifyUser');
 const { managerOnly: bookingRole } = require('../../middlewares/companyRoles');
 
 module.exports = (router, shared) => {
-  const { releaseEscrowHold, reopenAfterCarrierDrop, cancelLoadCascade } = shared;
+  const { releaseCardHold, reopenAfterCarrierDrop, cancelLoadCascade } = shared;
 
   // ========================================================================
   //  LOAD CANCELLATION — Real trucking business logic
@@ -164,7 +164,7 @@ module.exports = (router, shared) => {
       // Release the escrow hold (uncaptured authorization). TONU, when owed, is a
       // separate accessorial and is not netted here.
       try {
-        escrowRefunded = await releaseEscrowHold(load._id, reason);
+        escrowRefunded = await releaseCardHold(load._id, reason);
       } catch { /* non-critical */ }
 
       res.json({

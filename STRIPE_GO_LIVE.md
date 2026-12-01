@@ -98,7 +98,7 @@ Transaction** — do the compliance items first.
 - [ ] Card is saved at escrow funding (`setup_future_usage: 'off_session'`) and
       `User.stripe.defaultPaymentMethodId` is populated (via webhook).
 - [ ] The **mandate** disclosure is shown and accepted at funding (the
-      FundEscrowDialog checkbox records `User.stripe.accessorialMandate`). Have
+      CardHoldDialog checkbox records `User.stripe.accessorialMandate`). Have
       counsel confirm the wording.
 - [ ] Wire the **SCA / 3-D Secure completion** on the frontend: when approval
       returns `{ requiresAction, clientSecret }`, call `stripe.confirmCardPayment(clientSecret)`

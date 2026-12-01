@@ -142,7 +142,7 @@ export default function ShipperVerification() {
               </Typography>
               <Typography variant="caption" color="rgba(255,255,255,0.6)">
                 {permissions.canPostLoads
-                  ? `You can post up to ${permissions.maxActiveLoads} active loads.${permissions.escrowRequired ? ' Escrow required.' : ''}`
+                  ? `You can post up to ${permissions.maxActiveLoads} active loads.${permissions.holdRequired ? ' Escrow required.' : ''}`
                   : 'Complete the steps below to start posting loads.'
                 }
               </Typography>

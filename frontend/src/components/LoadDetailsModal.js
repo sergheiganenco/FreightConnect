@@ -16,7 +16,7 @@ import StarIcon from '@mui/icons-material/Star';
 import EditIcon from '@mui/icons-material/Edit';
 import { useNavigate } from 'react-router-dom';
 import RatingDialog from './RatingDialog';
-import FundEscrowDialog from './FundEscrowDialog';
+import CardHoldDialog from './CardHoldDialog';
 import api from '../services/api';
 import { getSocket } from '../services/socket';
 import StatusChip from '../features/carrierDashboard/sections/components/StatusChip';
@@ -754,7 +754,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
             </Stack>
           </DialogContent>
         </Dialog>
-        <FundEscrowDialog
+        <CardHoldDialog
           open={fundOpen}
           onClose={() => setFundOpen(false)}
           loadId={loadState._id}

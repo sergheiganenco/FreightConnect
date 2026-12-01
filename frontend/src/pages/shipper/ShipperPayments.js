@@ -249,7 +249,7 @@ export default function ShipperPayments() {
   useEffect(() => { fetchPayments(1); }, [fetchPayments]);
 
   const totalSpent  = payments.filter(p => p.status === 'released').reduce((s, p) => s + (p.amount || 0), 0);
-  const inEscrow    = payments.filter(p => p.status === 'in_escrow').reduce((s, p) => s + (p.amount || 0), 0);
+  const held    = payments.filter(p => p.status === 'in_escrow').reduce((s, p) => s + (p.amount || 0), 0);
   const completedCt = payments.filter(p => p.status === 'released').length;
 
   return (
@@ -274,7 +274,7 @@ export default function ShipperPayments() {
         <SummaryCard
           icon={<HourglassEmptyIcon />}
           label="In Escrow"
-          value={fmt(inEscrow)}
+          value={fmt(held)}
           sub="funds held pending delivery"
           color={chart.gold}
         />

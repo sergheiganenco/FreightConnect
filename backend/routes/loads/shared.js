@@ -40,7 +40,7 @@ module.exports = (io) => {
   // to cancel the PaymentIntent (which frees the hold on the shipper's card), not
   // to mark a refund of money that was never captured. Also clears the load's
   // escrow flags so a reopened load starts clean. Returns true if a hold existed.
-  async function releaseEscrowHold(loadId, reason) {
+  async function releaseCardHold(loadId, reason) {
     const Payment = require('../../models/Payment');
     // 'pending' too: a payment the shipper started but never confirmed must not linger, or the next booking of this
     // load would pick it up with the old carrier and the old amount.
@@ -82,7 +82,7 @@ module.exports = (io) => {
   // plus a manual StatusHistory entry. Clears the acceptance fingerprint, driver, rate-con and escrow flags
   // so the relisted load is clean for the next carrier (the Load hooks clear pickup code, risk state and
   // archive evidence). Releases the escrow hold (authorization only, manual capture). Returns escrowRefunded.
-  async function reopenAfterCarrierDrop(load, actorId, historyNote, escrowReason) {
+  async function reopenAfterCarrierDrop(load, actorId, historyNote, holdReason) {
     await Load.findByIdAndUpdate(load._id, {
       $set: {
         status: 'open',
@@ -103,7 +103,7 @@ module.exports = (io) => {
     });
     StatusHistory.record('load', load._id, 'cancelled', 'open', actorId, historyNote).catch(() => {});
     try {
-      return await releaseEscrowHold(load._id, escrowReason);
+      return await releaseCardHold(load._id, holdReason);
     } catch { return false; /* non-critical */ }
   }
 
@@ -214,7 +214,7 @@ module.exports = (io) => {
     companyOf,
     isLoadParty,
     browseDenial,
-    releaseEscrowHold,
+    releaseCardHold,
     reopenAfterCarrierDrop,
     cancelLoadCascade,
     autoGenerateRateCon,
