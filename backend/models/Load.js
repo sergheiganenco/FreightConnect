@@ -343,7 +343,11 @@ const LoadSchema = new mongoose.Schema({
     },
     // Path B — real shipper collection (off-session card-on-file charge).
     shipperPaymentIntentId: { type: String, default: null },
-    shipperPaymentStatus:   { type: String, enum: ['none','requires_action','collected','failed'], default: 'none' },
+    shipperPaymentStatus:   { type: String, enum: ['none','requires_action','collected','collected_offline','failed'], default: 'none' },
+    // 'collected_offline': an admin recorded that the shipper paid this fee outside the platform. Settled; no platform money moved, no payout.
+    offlineReference:       { type: String, default: null },
+    offlineRecordedBy:      { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    offlineRecordedAt:      { type: Date, default: null },
     // 'direct': Stripe paid the carrier's own account. 'platform': the platform collected and pays out.
     shipperPaymentRoute:    { type: String, enum: ['direct', 'platform'] },
   }],

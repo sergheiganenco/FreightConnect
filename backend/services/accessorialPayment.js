@@ -35,6 +35,9 @@ async function directDestination(carrierId) {
  *
  * @returns {Promise<{ ok, route?, requiresAction?, status?, clientSecret?, paymentIntentId?, code?, error?, declineCode? }>}
  */
+// Recorded as paid outside the platform. offlineRecordedAt is the durable marker: a stale save can overwrite the status, never this.
+const paidOffline = (c) => c.shipperPaymentStatus === 'collected_offline' || !!c.offlineRecordedAt;
+
 async function collectAccessorialFromShipper(loadId, chargeId, stripeClient) {
   const stripe = stripeClient || getStripe();
   if (!stripe) return { ok: false, code: 'stripe_unavailable' };
@@ -43,6 +46,7 @@ async function collectAccessorialFromShipper(loadId, chargeId, stripeClient) {
   if (!load) return { ok: false, code: 'not_found', error: 'Load not found' };
   const charge = load.accessorialCharges.id(chargeId);
   if (!charge) return { ok: false, code: 'not_found', error: 'Charge not found' };
+  if (paidOffline(charge)) return { ok: false, code: 'collected_offline', error: 'Already paid by the shipper outside the platform' };
   if (charge.shipperPaymentStatus === 'collected') {
     return { ok: true, status: 'collected', paymentIntentId: charge.shipperPaymentIntentId, route: charge.shipperPaymentRoute };
   }
@@ -136,6 +140,8 @@ async function settleAccessorialCharge(loadId, chargeId) {
     const charge = load.accessorialCharges.id(chargeId);
     if (!charge) return { ok: false, error: 'Charge not found' };
     if (charge.status !== 'approved') return { ok: false, error: 'Charge not approved' };
+    // Paid outside the platform: the platform never held this money, so it never pays the carrier for it.
+    if (paidOffline(charge)) return { ok: false, code: 'collected_offline', error: 'Paid outside the platform; nothing to pay out' };
     // Enforced here, not in callers: unverified / legacy (null) detention is held until an admin confirms it,
     // and a charge whose dwell event was cancelled or belongs to an earlier booking is never paid.
     if (!billing.isAutoPayable(charge)) return { ok: false, held: true, error: 'Charge is awaiting manual review: location not verified' };
@@ -250,4 +256,4 @@ async function settleAccessorialCharge(loadId, chargeId) {
   }
 }
 
-module.exports = { collectAccessorialFromShipper, recordCollection, settleAccessorialCharge };
+module.exports = { collectAccessorialFromShipper, recordCollection, settleAccessorialCharge, paidOffline };

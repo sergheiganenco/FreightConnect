@@ -24,6 +24,18 @@ async function handleAccessorialCollected(pi) {
   if (!load) return;
   const charge = load.accessorialCharges.id(chargeId);
   if (!charge) return;
+  if (require('./accessorialPayment').paidOffline(charge)) {
+    // Paid outside the platform AND by card: no status change, no payout. A person must refund the card payment.
+    console.error(`[webhookHandler] accessorial ${chargeId} on load ${loadId} was paid offline and by card; card payment needs a refund`);
+    await notifyAdmins({
+      type: 'accessorial_double_payment',
+      title: 'Extra charge paid twice',
+      body: `The shipper paid the ${charge.type} charge of $${(charge.amountCents / 100).toFixed(2)} on "${load.title}" both outside the platform and by card. The card payment needs refunding.`,
+      link: '/dashboard/admin/ops-desk',
+      metadata: { loadId: String(load._id), chargeId: String(chargeId), paymentIntentId: pi.id },
+    });
+    return;
+  }
   if (charge.shipperPaymentStatus !== 'collected') {
     const route = pi.transfer_data && pi.transfer_data.destination ? 'direct' : 'platform';
     require('./accessorialPayment').recordCollection(charge, { ok: true, paymentIntentId: pi.id, route });
@@ -45,6 +57,7 @@ async function handleAccessorialFailed(pi) {
   if (!load) return;
   const charge = load.accessorialCharges.id(chargeId);
   if (!charge) return;
+  if (require('./accessorialPayment').paidOffline(charge)) return; // settled outside the platform
   charge.shipperPaymentStatus = 'failed';
   await load.save();
   await notifyUserSafe(load.postedBy, {

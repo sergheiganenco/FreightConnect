@@ -71,6 +71,16 @@ export default function AdminOpsDesk() {
       .finally(() => setSending(null));
   };
 
+  const collectOffline = ({ loadId, chargeId }) => {
+    const reference = window.prompt("Cheque or bank transfer reference for the fee the shipper paid outside the platform:");
+    if (!reference) return;
+    setSending(chargeId); setNotice(null);
+    api.put(`/loads/${loadId}/accessorials/${chargeId}/collected-offline`, { reference })
+      .then(() => { setNotice({ severity: "success", text: "Recorded as collected outside the platform. Nothing was paid out." }); load(); })
+      .catch((e) => setNotice({ severity: "error", text: e.response?.data?.error || "This could not be recorded." }))
+      .finally(() => setSending(null));
+  };
+
   return (
     <Box sx={{ width: "100%", maxWidth: 1100, mx: "auto", py: { xs: 1, md: 3 } }}>
       <Stack direction="row" alignItems="center" spacing={2} mb={1}>
@@ -114,6 +124,7 @@ export default function AdminOpsDesk() {
                     {c.retryPayoutId && <Button variant="contained" disabled={sending === c.retryPayoutId} onClick={() => sendPayout(c.retryPayoutId)}>Send payout</Button>}
                     {c.factorPaidId && <Button variant="contained" disabled={sending === c.factorPaidId} onClick={() => markFactorPaid(c.factorPaidId)}>Mark factor paid</Button>}
                     {c.disputeLoadId && <Button variant="contained" onClick={() => setDeciding({ loadId: c.disputeLoadId, title: c.title, resolution: "dismissed", percent: "50", notes: "" })}>Decide</Button>}
+                    {c.collectOffline && <Button variant="outlined" disabled={sending === c.collectOffline.chargeId} onClick={() => collectOffline(c.collectOffline)}>Collected outside the platform</Button>}
                     {c.confirmFee && <Button variant="contained" disabled={sending === c.confirmFee.chargeId} onClick={() => confirmFee(c.confirmFee)}>Confirm charge</Button>}
                     {c.link && <Button variant="outlined" onClick={() => navigate(c.link)}>Open</Button>}
                   </Stack>

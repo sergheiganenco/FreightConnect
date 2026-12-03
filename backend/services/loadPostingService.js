@@ -16,6 +16,7 @@ const { notifyUserSafe } = require('../utils/notifyUser');
 
 const hasCoords = (o) => Number.isFinite(o?.lat) && Number.isFinite(o?.lng);
 const MAX_UNLOCATED_PER_COMPANY = 200;
+const OVERDUE_FEE_DAYS = 7; // an approved fee unpaid this long blocks new postings
 const missingNum = { $not: { $type: 'number' } };
 const UNLOCATED = [{ originLat: missingNum }, { originLng: missingNum }, { destinationLat: missingNum }, { destinationLng: missingNum }];
 
@@ -271,6 +272,17 @@ function postableFields(fields = {}) {
   return safe;
 }
 
+/** With payments on: does this company have an approved extra charge unpaid for more than OVERDUE_FEE_DAYS? (postedBy index) */
+async function hasOverdueFee(shipperCompanyId) {
+  // Only when the shipper has a way to pay: payments on and card collection on.
+  if (!process.env.STRIPE_SECRET_KEY || process.env.ENABLE_ACCESSORIAL_COLLECTION !== 'true') return false;
+  const cutoff = new Date(Date.now() - OVERDUE_FEE_DAYS * 24 * 60 * 60 * 1000);
+  const loads = await Load.find({ postedBy: shipperCompanyId, status: { $nin: ['cancelled', 'disputed'] }, accessorialCharges: { $elemMatch: { status: 'approved', approvedAt: { $lt: cutoff }, shipperPaymentStatus: { $nin: ['collected', 'collected_offline'] } } } })
+    .select('accessorialCharges').lean();
+  const { uncollectedFee } = require('./opsDesk'); // the same rule the operations desk uses
+  return loads.some((l) => l.accessorialCharges.some((c) => uncollectedFee(c) && c.approvedAt && new Date(c.approvedAt) < cutoff));
+}
+
 async function createPostedLoad({ shipperCompanyId, fields, io, options = {} }) {
   const { gate = true, notify = true, windowOpts = {}, geocodeBudget = null } = options;
   try {
@@ -279,6 +291,7 @@ async function createPostedLoad({ shipperCompanyId, fields, io, options = {} }) 
     // inactive shipper can never post through any path.
     const blocked = await shipperPostingGate(shipperCompanyId, { requirePaymentMethod: gate });
     if (blocked) return blocked;
+    if (await hasOverdueFee(shipperCompanyId)) return { status: 402, error: 'An approved extra charge on one of your loads is more than 7 days overdue. Update your card or contact support to post new loads.' };
 
     const { title, origin, destination, rate, equipmentType } = fields;
     if (!title || !origin || !destination || !rate || !equipmentType) {

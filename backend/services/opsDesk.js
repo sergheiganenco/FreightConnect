@@ -30,7 +30,7 @@ const review = (reason) => ({ action: 'review', rule: null, reason });
 const unverifiedFee = (c) => c.source === 'system_detention' && c.status === 'approved' && c.locationVerified !== true && !c.adminConfirmedAt;
 // Approved and payable, but the shipper's money has not come in. Only possible with payments on:
 // with payments off an approved fee is recorded as paid straight away.
-const uncollectedFee = (c) => c.status === 'approved' && c.shipperPaymentStatus !== 'collected' && !unverifiedFee(c);
+const uncollectedFee = (c) => c.status === 'approved' && !['collected', 'collected_offline'].includes(c.shipperPaymentStatus) && !c.offlineRecordedAt && !unverifiedFee(c);
 function uncollectedFeeReason(c, env) {
   if (c.shipperPaymentStatus === 'requires_action') return "The shipper's bank asked for an extra confirmation and the shipper has not finished it.";
   if (c.shipperPaymentStatus === 'failed') return "The shipper's card refused the charge.";
@@ -125,7 +125,7 @@ async function collectCases({ adminId, env = process.env } = {}) {
     Load.find({ accessorialCharges: { $elemMatch: { source: 'system_detention', status: 'approved', locationVerified: { $ne: true }, adminConfirmedAt: null } } })
       .select('title accessorialCharges').limit(100).lean(),
     env.STRIPE_SECRET_KEY
-      ? Load.find({ accessorialCharges: { $elemMatch: { status: 'approved', shipperPaymentStatus: { $ne: 'collected' } } } }).select('title accessorialCharges').limit(100).lean()
+      ? Load.find({ accessorialCharges: { $elemMatch: { status: 'approved', shipperPaymentStatus: { $nin: ['collected', 'collected_offline'] } } } }).select('title accessorialCharges').limit(100).lean()
       : [],
   ]);
   const chargeableStatus = heldPayments.length
@@ -158,7 +158,7 @@ async function collectCases({ adminId, env = process.env } = {}) {
       proposal: review('The shipper approved this charge, but the arrival or departure time was entered by hand, not recorded by GPS. Confirming it collects the charge and pays the carrier.'),
     }))),
     ...waitingFees.flatMap((l) => l.accessorialCharges.filter(uncollectedFee).map((c) => ({
-      kind: 'payout', id: c._id, title: `Approved fee not collected from the shipper: ${c.type}, ${money(c.amountCents)}`, detail: l.title,
+      kind: 'payout', id: c._id, collectOffline: { loadId: l._id, chargeId: c._id }, title: `Approved fee not collected from the shipper: ${c.type}, ${money(c.amountCents)}`, detail: l.title,
       severity: 'high', ageHours: age(c.approvedAt), link: null, // no money has moved yet, so the ledger has nothing to show
       proposal: review(`${uncollectedFeeReason(c, env)} The carrier is not paid until the shipper's money is in.`),
     }))),
@@ -269,4 +269,4 @@ async function getDesk({ adminId } = {}) {
   return { cases, autoResolved, accuracy: await accuracy(), claimReviewLimitCents: CLAIM_REVIEW_LIMIT_CENTS };
 }
 
-module.exports = { getDesk, collectCases, autoResolve, recordProposals, settleProposals, accuracy, claimProposal, exceptionProposal, carrierVerificationProposal, CLAIM_REVIEW_LIMIT_CENTS };
+module.exports = { unverifiedFee, uncollectedFee, getDesk, collectCases, autoResolve, recordProposals, settleProposals, accuracy, claimProposal, exceptionProposal, carrierVerificationProposal, CLAIM_REVIEW_LIMIT_CENTS };

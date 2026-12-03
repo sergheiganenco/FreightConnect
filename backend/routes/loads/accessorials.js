@@ -1,9 +1,14 @@
 // Extra charges (detention, lumper and so on): request, approve, reject.
+const { body, param } = require('express-validator');
 const auth = require('../../middlewares/authMiddleware');
+const validate = require('../../middlewares/validate');
+const { auditLog } = require('../../middlewares/auditLogger');
+const { unverifiedFee } = require('../../services/opsDesk');
 const Load = require('../../models/Load');
 const { notifyUserSafe, notifyAdmins } = require('../../utils/notifyUser');
 const { isAutoPayable, chargeEventBillable } = require('../../services/detentionBillingService');
 const accessorialPayment = require('../../services/accessorialPayment');
+const getStripe = require('../../services/stripeClient');
 
 module.exports = (router, shared) => {
   const { io } = shared;
@@ -270,6 +275,53 @@ module.exports = (router, shared) => {
       res.json({ charge, settled });
     } catch (err) {
       console.error('Error confirming unverified accessorial:', err);
+      res.status(500).json({ error: 'Server error' });
+    }
+  });
+
+  // PUT /:id/accessorials/:chargeId/collected-offline - ADMIN records that the shipper paid an approved fee outside
+  // the platform (cheque / wire). Moves no money and never pays the carrier through the platform.
+  const adminOnly = (req, res, next) => (req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Admin only' }));
+  router.put('/:id/accessorials/:chargeId/collected-offline', auth, adminOnly,
+    [param('id').isMongoId(), param('chargeId').isMongoId(), body('reference').isString().trim().isLength({ min: 3, max: 200 }).withMessage('Enter the cheque or transfer reference (3 to 200 characters).')],
+    validate, auditLog('accessorial', 'UPDATE'), async (req, res) => {
+    try {
+      const load = await Load.findById(req.params.id);
+      if (!load) return res.status(404).json({ error: 'Load not found' });
+      const charge = load.accessorialCharges.id(req.params.chargeId);
+      if (!charge) return res.status(404).json({ error: 'Charge not found' });
+      if (charge.shipperPaymentStatus === 'requires_action') {
+        return res.status(409).json({ error: "The shipper's card payment for this charge is in progress. Wait for it to finish or fail." });
+      }
+      if (charge.status !== 'approved' || ['collected', 'collected_offline'].includes(charge.shipperPaymentStatus) || charge.offlineRecordedAt || unverifiedFee(charge)) {
+        return res.status(409).json({ error: 'Only an approved fee that has not been collected, and is not waiting for location review, can be recorded as collected outside the platform' });
+      }
+      // A failed card attempt may still be open at Stripe: close it first so it cannot succeed later.
+      const stripe = getStripe();
+      if (stripe && charge.shipperPaymentStatus === 'failed' && charge.shipperPaymentIntentId) {
+        try { await stripe.paymentIntents.cancel(charge.shipperPaymentIntentId); }
+        catch (e) {
+          let state = null;
+          try { state = (await stripe.paymentIntents.retrieve(charge.shipperPaymentIntentId)).status; } catch (_) {}
+          if (state !== 'canceled') return res.status(409).json({ error: "The shipper's card payment for this charge could not be cancelled, so nothing was recorded. Check it in Stripe." });
+        }
+      }
+      // One conditional write: only if nothing changed the charge since it was read.
+      const r = await Load.updateOne(
+        { _id: load._id, accessorialCharges: { $elemMatch: { _id: charge._id, status: 'approved', shipperPaymentStatus: { $in: ['none', 'failed', null] }, offlineRecordedAt: null } } },
+        { $set: { 'accessorialCharges.$.shipperPaymentStatus': 'collected_offline', 'accessorialCharges.$.offlineReference': req.body.reference, 'accessorialCharges.$.offlineRecordedBy': req.user.userId, 'accessorialCharges.$.offlineRecordedAt': new Date() } },
+      );
+      if (!r.modifiedCount) return res.status(409).json({ error: 'This charge changed while you were recording it. Reload and try again.' });
+      const saved = (await Load.findById(load._id).select('accessorialCharges')).accessorialCharges.id(charge._id);
+
+      const amount = `$${(charge.amountCents / 100).toFixed(2)}`;
+      try { await notifyUserSafe(load.postedBy, { type: 'accessorial_collected_offline', title: 'Extra Charge Recorded as Paid', body: `Our team recorded your ${charge.type} charge of ${amount} on "${load.title}" as paid outside the platform.`, link: '/dashboard/shipper/loads', metadata: { loadId: load._id, chargeId: charge._id } }); } catch (_) {}
+      if (load.acceptedBy) {
+        try { await notifyUserSafe(load.acceptedBy, { type: 'accessorial_collected_offline', title: 'Extra Charge Paid Outside the Platform', body: `The shipper paid your ${charge.type} charge of ${amount} on "${load.title}" outside the platform. It will not be paid out through FreightConnect.`, link: '/dashboard/carrier/my-loads', metadata: { loadId: load._id, chargeId: charge._id } }); } catch (_) {}
+      }
+      res.json({ charge: saved });
+    } catch (err) {
+      console.error('Error recording offline accessorial collection:', err);
       res.status(500).json({ error: 'Server error' });
     }
   });
