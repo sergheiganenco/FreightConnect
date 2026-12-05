@@ -14,6 +14,7 @@ const timezone = require('dayjs/plugin/timezone');
 const Contract = require('../models/Contract');
 const { createPostedLoad } = require('../services/loadPostingService');
 const Load     = require('../models/Load');
+const Notification = require('../models/Notification');
 const { notifyUserSafe } = require('../utils/notifyUser');
 
 dayjs.extend(utc);
@@ -101,7 +102,23 @@ async function runAutoPost() {
             status:          'open',
           },
         });
-        if (!r.load) throw new Error(r.error);
+        if (!r.load) {
+          if (r.status >= 400 && r.status < 500) {
+            // Blocked shipper: tell them once a day per contract (Notification has a userId index; no schema change).
+            const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+            const already = await Notification.exists({ userId: contract.shipper, type: 'contract:autopost_skipped', 'metadata.contractId': contract._id, createdAt: { $gte: since } });
+            if (!already) {
+              await notifyUserSafe(contract.shipper.toString(), {
+                type:  'contract:autopost_skipped',
+                title: 'Contract load not posted',
+                body:  `Your contract load "${tpl.title || `${contract.lane.origin.city} to ${contract.lane.destination.city}`}" was not posted automatically: ${[402, 403].includes(r.status) ? r.error : 'its load details could not be used. Open the contract and check them.'}`,
+                link:  '/dashboard/shipper/contracts',
+                metadata: { contractId: contract._id },
+              });
+            }
+          }
+          throw new Error(r.error);
+        }
         const load = r.load;
 
         // Increment counter
