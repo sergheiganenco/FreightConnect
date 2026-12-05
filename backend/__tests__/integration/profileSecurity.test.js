@@ -195,7 +195,7 @@ describe('no FMCSA key: already-reviewed carriers and the status flag', () => {
     expect(after).toMatchObject({ mcNumber: '555', dotNumber: '4444' });
     expect(after.verification.mcNumber).toBeFalsy();
     const s = await request(vApp).get('/api/verification/carrier/status').set(auth(c));
-    expect(s.body).toMatchObject({ status: 'pending', manualReview: true });
+    expect(s.body).toMatchObject({ status: 'pending', manualReview: true, fmcsaOff: true, fmcsaChecked: false, mcNumber: '555', dotNumber: '4444' });
   });
 
   test('override to suspended sends the suspended text', async () => {

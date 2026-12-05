@@ -32,8 +32,10 @@ export default function CarrierVerification({ onComplete }) {
   const [reverify, setReverify] = useState(false);
   const [manualReview, setManualReview] = useState(false); // FMCSA checks are off: a person verifies by hand
 
+  const manual = manualReview || !!existing?.fmcsaOff;
+
   useEffect(() => {
-    api.get('/verification/carrier/status').then(({ data }) => { setExisting(data || null); if (data?.manualReview) { setManualReview(true); setLookupStatus('success'); setLookupMsg(MANUAL_REVIEW_MSG); } }).catch(() => setExisting(null));
+    api.get('/verification/carrier/status').then(({ data }) => { setExisting(data || null); setMcNumber(data?.mcNumber || ''); setDotNumber(data?.dotNumber || ''); if (data?.manualReview) { setManualReview(true); setLookupStatus('success'); setLookupMsg(MANUAL_REVIEW_MSG); } }).catch(() => setExisting(null));
   }, []);
 
   // Poll the async FMCSA + insurance verification result for a few seconds.
@@ -73,7 +75,13 @@ export default function CarrierVerification({ onComplete }) {
   };
 
   // Render the insurance-on-file verdict (from the real FMCSA financial record).
-  const renderInsurance = (ins) => {
+  const renderInsurance = (ins, fmcsaChecked = true) => {
+    if (!fmcsaChecked && (!ins || !ins.status || ins.status === 'unknown')) {
+      return {
+        color: '#fbbf24', label: 'Insurance not checked automatically',
+        detail: 'No federal insurance lookup was run. Our team verified your details by hand.',
+      };
+    }
     if (!ins || !ins.status || ins.status === 'unknown') {
       return {
         color: '#fbbf24', label: 'Insurance not on FMCSA file',
@@ -123,7 +131,7 @@ export default function CarrierVerification({ onComplete }) {
   }
 
   if (existing?.status === 'verified' && !reverify) {
-    const ins = renderInsurance(existing.insurance);
+    const ins = renderInsurance(existing.insurance, existing.fmcsaChecked);
     const f = existing.fmcsaData || {};
     return (
       <Box sx={{ maxWidth: 600, mx: 'auto', mt: 2 }}>
@@ -133,7 +141,7 @@ export default function CarrierVerification({ onComplete }) {
             <Box>
               <Typography variant="h6" fontWeight={700}>Verified carrier</Typography>
               <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.6)' }}>
-                Your operating authority is verified with the FMCSA{existing.verifiedAt ? ` (${new Date(existing.verifiedAt).toLocaleDateString()})` : ''}.
+                {existing.fmcsaChecked ? 'Your operating authority is verified with the FMCSA' : 'Our team verified your details'}{existing.verifiedAt ? ` (${new Date(existing.verifiedAt).toLocaleDateString()})` : ''}.
               </Typography>
             </Box>
           </Stack>
@@ -183,7 +191,7 @@ export default function CarrierVerification({ onComplete }) {
         <Paper sx={{ p: 3, background: 'rgba(255,255,255,0.05)', borderRadius: 3 }}>
           <Typography variant="h6" fontWeight={700} mb={1}>Enter Your MC or DOT Number</Typography>
           <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.5)', mb: 3 }}>
-            We'll verify your operating authority with the FMCSA database.
+            {manual ? 'Our team will review your details.' : "We'll verify your operating authority with the FMCSA database."}
           </Typography>
           <Stack spacing={2}>
             <TextField
@@ -262,7 +270,7 @@ export default function CarrierVerification({ onComplete }) {
               disabled={lookupStatus === 'loading' || (!mcNumber && !dotNumber)}
               sx={{ background: 'linear-gradient(135deg, #6a1fcf, #e1129a)', color: '#fff', borderRadius: 9999, '&.Mui-disabled': { color: 'rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.12)' } }}
             >
-              {lookupStatus === 'loading' ? <CircularProgress size={20} color="inherit" /> : 'Verify with FMCSA'}
+              {lookupStatus === 'loading' ? <CircularProgress size={20} color="inherit" /> : (manual ? 'Submit for review' : 'Verify with FMCSA')}
             </Button>
             <Button
               variant="outlined"
@@ -356,8 +364,9 @@ export default function CarrierVerification({ onComplete }) {
           <VerifiedIcon sx={{ fontSize: 64, color: '#34d399', mb: 2 }} />
           <Typography variant="h5" fontWeight={800} mb={1}>Verification Submitted</Typography>
           <Typography sx={{ color: 'rgba(255,255,255,0.6)', mb: 3 }}>
-            Your FMCSA verification and documents have been submitted. Your status will update within a few minutes.
-            An admin may review your documents if additional confirmation is needed.
+            {manual
+              ? 'Your details and documents have been submitted. A person on our team will review them, and you will get a notification when it is done.'
+              : 'Your FMCSA verification and documents have been submitted. Your status will update within a few minutes. An admin may review your documents if additional confirmation is needed.'}
           </Typography>
           <Divider sx={{ borderColor: 'rgba(255,255,255,0.1)', mb: 3 }} />
           <Stack spacing={1} sx={{ textAlign: 'left', mb: 3 }}>

@@ -104,11 +104,16 @@ router.get('/carrier/status', auth, async (req, res) => {
   try {
     // Sub-accounts act for the owner's company, so report the OWNER's verification.
     const user = await User.findById(req.user.companyOwnerId || req.user.userId).select(
-      'verification.status verification.fmcsaData verification.insurance verification.documentsOnFile verification.verifiedAt'
+      'verification.status verification.fmcsaData verification.insurance verification.documentsOnFile verification.verifiedAt mcNumber dotNumber'
     );
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const v = user.verification ? user.verification.toObject() : { status: 'unverified' };
+    // A real FMCSA lookup stores the federal DOT number; a hand approval never does.
+    v.fmcsaChecked = !!v.fmcsaData?.dotNumber;
+    v.fmcsaOff = !process.env.FMCSA_API_KEY;
+    v.mcNumber = user.mcNumber || '';
+    v.dotNumber = user.dotNumber || '';
     // No FMCSA key: a pending carrier is waiting for a person, not for a lookup.
     if (v.status === 'pending' && !process.env.FMCSA_API_KEY) v.manualReview = true;
     res.json(v);
