@@ -19,6 +19,7 @@ const axios   = require('axios');
 const auth    = require('../middlewares/authMiddleware');
 const Trip    = require('../models/Trip');
 const Load    = require('../models/Load');
+const { ORS_DIRECTIONS } = require('../services/routingService');
 
 const CARRIER_ONLY = (req, res, next) => {
   if (req.user.role !== 'carrier' && req.user.role !== 'admin') {
@@ -299,9 +300,9 @@ router.get('/:id/route', auth, async (req, res) => {
     if (!apiKey) return res.status(503).json({ error: 'Route service not configured' });
 
     const orsRes = await axios.post(
-      'https://api.openrouteservice.org/v2/directions/driving-hgv/geojson',
+      `${ORS_DIRECTIONS}/geojson`,
       { coordinates: coords },
-      { headers: { Authorization: apiKey, 'Content-Type': 'application/json' } }
+      { headers: { Authorization: apiKey, 'Content-Type': 'application/json' }, timeout: 15000 }
     );
 
     const feature  = orsRes.data.features?.[0];

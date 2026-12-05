@@ -41,7 +41,9 @@ describe('load road distance', () => {
     expect(res.body.distanceMiles).toBe(932.1);
     expect(res.body.distanceSource).toBe('ors');
     const url = axios.get.mock.calls[0][0];
-    expect(url).toContain('driving-hgv');
+    expect(url).toContain('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv?');
+    expect(url).not.toContain('test-key');
+    expect(axios.get.mock.calls[0][1].headers.Authorization).toBe('test-key');
     expect(url).toContain('start=-87.6298,41.8781&end=-96.797,32.7767');
     expect(axios.get.mock.calls[0][1].timeout).toBeGreaterThan(0);
     expect((await Load.findById(res.body._id)).distanceMiles).toBe(932.1);
@@ -137,5 +139,19 @@ describe('load road distance', () => {
       expect(l.tripMiles).toBeLessThan(830);
       expect(l.economics.milesBasis).toBe('straight_line');
     });
+  });
+});
+
+describe('fetchOrsRoute failure', () => {
+  test('resolves null and never logs the key', async () => {
+    process.env.ORS_API_KEY = 'secret-key-123';
+    axios.get.mockReset();
+    axios.get.mockRejectedValue(Object.assign(new Error('Request failed for https://x?api_key=secret-key-123 with status code 410'), { config: { url: 'https://x?api_key=secret-key-123', headers: { Authorization: 'secret-key-123' } } }));
+    const spies = ['error', 'warn', 'log'].map((m) => jest.spyOn(console, m).mockImplementation(() => {}));
+    const { roadMiles } = require('../../services/routingService');
+    await expect(roadMiles(41.8781, -87.6298, 32.7767, -96.797)).resolves.toBeNull();
+    const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    expect(logged).not.toContain('secret-key-123');
+    spies.forEach((s) => s.mockRestore());
   });
 });

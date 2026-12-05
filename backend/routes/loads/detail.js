@@ -1,7 +1,6 @@
 // One load: its details, live tracking and route.
 const auth = require('../../middlewares/authMiddleware');
 const Load = require('../../models/Load');
-const axios = require('axios');
 const User = require('../../models/User');
 const { fetchOrsRoute, plausibleMiles } = require('../../services/routingService');
 
@@ -62,18 +61,11 @@ module.exports = (router, shared) => {
         return res.status(400).json({ error: "Load destination coords not set" });
       }
   
-      // Build ORS request
-      const url = `https://api.openrouteservice.org/v2/directions/driving-hgv?api_key=${process.env.ORS_API_KEY}&start=${carrier.location.longitude},${carrier.location.latitude}&end=${load.destinationLng},${load.destinationLat}`;
+      const r = await fetchOrsRoute(carrier.location.latitude, carrier.location.longitude, load.destinationLat, load.destinationLng);
+      if (!r) return res.status(400).json({ error: "No valid route found" });
 
-  
-      const orsResponse = await axios.get(url);
-      if (!orsResponse.data || !orsResponse.data.features) {
-        return res.status(400).json({ error: "No valid route found" });
-      }
-  
       // Transform [lng, lat] => [lat, lng]
-      const routeCoords = orsResponse.data.features[0].geometry.coordinates;
-      const leafletCoords = routeCoords.map(([lng, lat]) => [lat, lng]);
+      const leafletCoords = r.coordinates.map(([lng, lat]) => [lat, lng]);
   
       res.json({
         carrierLocation: carrier.location,  // e.g. { latitude, longitude }

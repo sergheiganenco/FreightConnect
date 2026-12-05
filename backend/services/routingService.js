@@ -7,6 +7,8 @@ const axios = require('axios');
 const { haversineMiles } = require('../utils/geo');
 
 const ORS_TIMEOUT_MS = 4000;
+// api.openrouteservice.org was retired 2026-11-24 (HTTP 410); HeiGIT host, same keys.
+const ORS_DIRECTIONS = 'https://api.heigit.org/openrouteservice/v2/directions/driving-hgv';
 const M_PER_MILE = 1609.344;
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 
@@ -15,14 +17,15 @@ async function fetchOrsRoute(oLat, oLng, dLat, dLng) {
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) return null;
   try {
-    const url = `https://api.openrouteservice.org/v2/directions/driving-hgv?api_key=${apiKey}&start=${oLng},${oLat}&end=${dLng},${dLat}`;
-    const { data } = await axios.get(url, { timeout: ORS_TIMEOUT_MS });
+    // Key goes in the Authorization header (raw, no Bearer) so it never appears in a URL or log.
+    const url = `${ORS_DIRECTIONS}?start=${oLng},${oLat}&end=${dLng},${dLat}`;
+    const { data } = await axios.get(url, { timeout: ORS_TIMEOUT_MS, headers: { Authorization: apiKey } });
     const f = data && data.features && data.features[0];
     const seg = f && f.properties && f.properties.segments && f.properties.segments[0];
     if (!f || !seg || !isNum(seg.distance)) return null;
     return { coordinates: (f.geometry && f.geometry.coordinates) || [], meters: seg.distance, seconds: seg.duration || 0 };
   } catch (err) {
-    console.warn('[routing] ORS failed (non-fatal):', err.message);
+    console.warn('[routing] ORS failed (non-fatal), status:', (err.response && err.response.status) || 'none'); // never the error object or message: they can carry the key
     return null;
   }
 }
@@ -50,4 +53,4 @@ async function loadDistanceFields(load) {
   return { distanceMiles: miles, distanceSource: miles == null ? null : 'ors' };
 }
 
-module.exports = { fetchOrsRoute, plausibleMiles, roadMiles, loadDistanceFields };
+module.exports = { ORS_DIRECTIONS, fetchOrsRoute, plausibleMiles, roadMiles, loadDistanceFields };
