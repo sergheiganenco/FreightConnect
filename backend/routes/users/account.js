@@ -10,7 +10,7 @@ const { authLimiter } = require("../../middlewares/rateLimiter");
 const Company = require('../../models/Company');
 const companyNormalize = require('../../utils/companyNormalize');
 const crypto = require('crypto');
-const { sendEmail } = require('../../services/emailService');
+const { sendEmail, emailConfigured } = require('../../services/emailService');
 const mfaService = require('../../services/mfaService');
 const { setFileCookie } = require('../../middlewares/fileAccess');
 
@@ -171,6 +171,9 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
   try {
     const { email } = req.body;
     if (!email) return res.status(400).json({ error: 'Email is required' });
+
+    // No email service: answer the same for every address, without touching the database.
+    if (!emailConfigured()) return res.json({ emailAvailable: false, message: 'Password reset by email is not available yet.' });
 
     const user = await User.findOne({ email });
     if (user) {

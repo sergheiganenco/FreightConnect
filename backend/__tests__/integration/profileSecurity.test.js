@@ -124,3 +124,87 @@ test('a second profile save, once linked to that company, still does not rewrite
   await put(generateToken(eve), { companyName: 'RED LINE FREIGHT', mcNumber: 'MC999', type: 'shipper' });
   expect(await Company.findById(victim._id)).toMatchObject({ name: 'Red Line Freight', mcNumber: 'MC111', type: 'carrier' });
 });
+
+describe('forgot-password and FMCSA start when email / the FMCSA key are off', () => {
+  const post = (body) => request(app).post('/api/users/forgot-password').send(body);
+
+  test('email unconfigured: identical result for an existing and an unknown address', async () => {
+    const u = await createTestUser({ role: 'carrier', email: 'known@acme.com' });
+    const a = await post({ email: u.email });
+    const b = await post({ email: 'nobody@nowhere.com' });
+    expect(a.status).toBe(200);
+    expect(a.body).toEqual(b.body);
+    expect(a.body.emailAvailable).toBe(false);
+  });
+
+  test('email configured: the old neutral response', async () => {
+    process.env.EMAIL_USER = 'x@example.com'; process.env.EMAIL_PASS = 'pw';
+    try {
+      const r = await post({ email: 'nobody@nowhere.com' });
+      expect(r.body).toEqual({ message: 'If an account exists, a reset link has been sent.' });
+    } finally { process.env.EMAIL_USER = ''; process.env.EMAIL_PASS = ''; }
+  });
+
+  test('FMCSA start with no key: flag, numbers saved, status stays pending', async () => {
+    const vApp = express();
+    vApp.use(express.json());
+    vApp.use('/api/verification', require('../../routes/verificationRoutes'));
+    const c = await createTestUser({ role: 'carrier', verification: { status: 'unverified' } });
+    const r = await request(vApp).post('/api/verification/carrier/start').set('Authorization', `Bearer ${generateToken(c)}`).send({ mcNumber: 'MC123456', dotNumber: '7654321' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ manualReview: true, status: 'pending' });
+    expect(await User.findById(c._id)).toMatchObject({ mcNumber: '123456', dotNumber: '7654321', verification: { status: 'pending' } });
+  });
+});
+
+test('admin override to verified notifies the carrier exactly once', async () => {
+  const Notification = require('../../models/Notification');
+  const vApp = express();
+  vApp.use(express.json());
+  vApp.use('/api/verification', require('../../routes/verificationRoutes'));
+  const admin = await createTestUser({ role: 'admin' });
+  const c = await createTestUser({ role: 'carrier', fleet: [{ truckId: 'T1' }] });
+  const r = await request(vApp).put(`/api/verification/admin/override/${c._id}`).set('Authorization', `Bearer ${generateToken(admin)}`).send({ status: 'verified' });
+  expect(r.status).toBe(200);
+  const n = await Notification.find({ userId: c._id });
+  expect(n).toHaveLength(1);
+  expect(n[0].title).toBe('Your account is verified');
+});
+
+describe('no FMCSA key: already-reviewed carriers and the status flag', () => {
+  const vApp = express();
+  vApp.use(express.json());
+  vApp.use('/api/verification', require('../../routes/verificationRoutes'));
+  const auth = (u) => ({ Authorization: `Bearer ${generateToken(u)}` });
+
+  test.each(['verified', 'rejected', 'suspended'])('start for a %s carrier is 409 and changes nothing', async (status) => {
+    const c = await createTestUser({ role: 'carrier', mcNumber: '111', verification: { status, suspensionReason: status === 'suspended' ? 'admin' : null } });
+    const r = await request(vApp).post('/api/verification/carrier/start').set(auth(c)).send({ mcNumber: '999', dotNumber: '888' });
+    expect(r.status).toBe(409);
+    const after = await User.findById(c._id);
+    expect(after.verification.status).toBe(status);
+    expect(after.mcNumber).toBe('111');
+    expect(after.dotNumber).toBeFalsy();
+  });
+
+  test('unverified carrier: typed numbers go to the self-declared fields, not verification.*; status endpoint flags manual review', async () => {
+    const c = await createTestUser({ role: 'carrier', verification: { status: 'unverified' } });
+    const r = await request(vApp).post('/api/verification/carrier/start').set(auth(c)).send({ mcNumber: 'MC555', dotNumber: '4444' });
+    expect(r.body.manualReview).toBe(true);
+    const after = await User.findById(c._id);
+    expect(after).toMatchObject({ mcNumber: '555', dotNumber: '4444' });
+    expect(after.verification.mcNumber).toBeFalsy();
+    const s = await request(vApp).get('/api/verification/carrier/status').set(auth(c));
+    expect(s.body).toMatchObject({ status: 'pending', manualReview: true });
+  });
+
+  test('override to suspended sends the suspended text', async () => {
+    const Notification = require('../../models/Notification');
+    const admin = await createTestUser({ role: 'admin' });
+    const c = await createTestUser({ role: 'carrier' });
+    await request(vApp).put(`/api/verification/admin/override/${c._id}`).set(auth(admin)).send({ status: 'suspended' });
+    const n = await Notification.find({ userId: c._id });
+    expect(n).toHaveLength(1);
+    expect(n[0]).toMatchObject({ title: 'Account suspended', body: 'Your account has been suspended. Contact us for help.' });
+  });
+});

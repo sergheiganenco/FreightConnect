@@ -25,6 +25,8 @@ exports.sendEmail = async ({ to, subject, html }) => {
   console.log('Email sent:', info.response);
 };
 
+exports.emailConfigured = () => !!(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+
 exports.sendEmailWithAttachment = (to, subject, filePath) => {
   const mailOptions = {
     from: process.env.EMAIL_USER,

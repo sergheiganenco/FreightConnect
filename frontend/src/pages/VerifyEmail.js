@@ -189,8 +189,7 @@ export default function VerifyEmail() {
                 {message || 'Invalid or expired link.'}
               </Typography>
               <Typography sx={{ color: text.secondary, fontSize: '0.875rem' }}>
-                Your verification link may have expired. Try logging in to
-                request a new verification email.
+                Your verification link may have expired.
               </Typography>
               <Button
                 onClick={() => navigate('/login')}

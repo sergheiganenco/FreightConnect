@@ -240,6 +240,14 @@ function CarrierCard({ user, onAction }) {
           <Chip label={`DOT# ${v.fmcsaData.dotNumber}`} size="small"
                 sx={{ bgcolor: surface.glass, color: T.primary, fontWeight: 600 }} />
         )}
+        {!v.fmcsaData?.mcNumber && user.mcNumber && (
+          <Chip label={`MC# ${user.mcNumber} (entered by carrier)`} size="small"
+                sx={{ bgcolor: surface.glass, color: T.primary, fontWeight: 600 }} />
+        )}
+        {!v.fmcsaData?.dotNumber && user.dotNumber && (
+          <Chip label={`DOT# ${user.dotNumber} (entered by carrier)`} size="small"
+                sx={{ bgcolor: surface.glass, color: T.primary, fontWeight: 600 }} />
+        )}
         {v.fmcsaData?.allowedToOperate != null && (
           <Chip
             label={v.fmcsaData.allowedToOperate ? 'FMCSA: Authorized' : 'FMCSA: Not Authorized'}

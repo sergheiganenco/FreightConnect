@@ -15,10 +15,12 @@ const NEUTRAL_MESSAGE =
 export default function ForgotPassword() {
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
   const [submitted, setSubmitted] = useState(false);
+  const [emailOff, setEmailOff] = useState(false); // the server cannot send email yet
 
   const onSubmit = async ({ email }) => {
     try {
-      await api.post('/users/forgot-password', { email: email.trim() });
+      const { data } = await api.post('/users/forgot-password', { email: email.trim() });
+      if (data?.emailAvailable === false) setEmailOff(true);
     } catch (err) {
       // Intentionally swallow errors — always show the neutral message
       // to avoid leaking whether an account exists.
@@ -46,7 +48,7 @@ export default function ForgotPassword() {
             transition={{ delay: 0.1, duration: 0.6 }}
           >
             <Typography variant="body1" sx={{ color: text.secondary, mb: 3, textAlign: 'center' }}>
-              Enter your email and we'll send you a reset link.
+              {emailOff ? 'Password reset by email is not available yet.' : "Enter your email and we'll send you a reset link."}
             </Typography>
           </motion.div>
 
@@ -59,8 +61,9 @@ export default function ForgotPassword() {
               <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center' }}>
                 <CheckCircle2 size={48} color={semantic.success} />
                 <Typography sx={{ color: text.primary }} role="status">
-                  {NEUTRAL_MESSAGE}
+                  {emailOff ? 'Password reset by email is not available yet. Contact us and we will reset it for you.' : NEUTRAL_MESSAGE}
                 </Typography>
+                {emailOff && <Link to="/contact" style={{ color: text.secondary }}>Contact us</Link>}
                 <Box sx={{ display: 'flex', justifyContent: 'center', gap: 3, mt: 1 }}>
                   <Link to="/login" style={{ color: text.secondary }}>Back to Login</Link>
                   <Link to="/signup" style={{ color: text.secondary }}>Sign Up</Link>

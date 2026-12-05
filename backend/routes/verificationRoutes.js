@@ -61,6 +61,22 @@ router.post(
       if (user.verification.status === 'suspended' && why !== 'fmcsa_authority' && why !== 'fmcsa_unconfirmed') {
         return res.status(409).json({ error: 'Your account is suspended for a reason an FMCSA check cannot clear. Contact support.' });
       }
+      // No FMCSA key: keep the numbers and leave the carrier 'pending', which the admin Operations Desk lists for manual review.
+      if (!process.env.FMCSA_API_KEY) {
+        if (['verified', 'rejected', 'suspended'].includes(user.verification.status)) {
+          return res.status(409).json({ error: 'Your account has already been reviewed. Contact us to change your details.' });
+        }
+        user.verification.status = 'pending';
+        // Typed numbers are unconfirmed: they go in the self-declared top-level fields, never verification.*.
+        if (mcNumber) user.mcNumber = fmcsaService.normalizeMc(mcNumber);
+        if (dotNumber) user.dotNumber = fmcsaService.normalizeDot(dotNumber);
+        await user.save();
+        return res.json({
+          message: 'Automatic FMCSA checks are not switched on yet. Our team will review your details and verify your account by hand. You will get a notification when it is done.',
+          status: 'pending',
+          manualReview: true,
+        });
+      }
       user.verification.status = 'pending';
       await user.save();
 
@@ -92,7 +108,10 @@ router.get('/carrier/status', auth, async (req, res) => {
     );
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    res.json(user.verification || { status: 'unverified' });
+    const v = user.verification ? user.verification.toObject() : { status: 'unverified' };
+    // No FMCSA key: a pending carrier is waiting for a person, not for a lookup.
+    if (v.status === 'pending' && !process.env.FMCSA_API_KEY) v.manualReview = true;
+    res.json(v);
   } catch (err) {
     console.error('Get verification status error:', err);
     res.status(500).json({ error: 'Failed to fetch verification status' });
@@ -404,6 +423,20 @@ router.put('/admin/override/:userId', auth, async (req, res) => {
     user.verification.suspensionReason = status === 'suspended' ? 'admin' : null;
     await user.save();
 
+    // Tell the carrier the outcome (non-fatal; other statuses stay silent).
+    if (user.role === 'carrier' && ['verified', 'rejected', 'suspended'].includes(status)) {
+      const { notifyUserSafe } = require('../utils/notifyUser');
+      const noTruck = !user.fleet || user.fleet.length === 0;
+      await notifyUserSafe(user._id, {
+        type: status === 'verified' ? 'carrier_verified' : 'carrier_rejected',
+        title: { verified: 'Your account is verified', rejected: 'Verification not approved', suspended: 'Account suspended' }[status],
+        body: { verified: noTruck ? 'Our team has verified your carrier details. You can accept loads once a truck is in your fleet.' : 'Our team has verified your carrier details. You can now accept loads.',
+          rejected: 'Our team could not verify your carrier details. Contact us for help.',
+          suspended: 'Your account has been suspended. Contact us for help.' }[status],
+        link: '/dashboard/carrier/loads',
+      });
+    }
+
     res.json({ message: `Verification status set to ${status}`, userId: user._id, status });
   } catch (err) {
     console.error('Admin override error:', err);
@@ -481,7 +514,7 @@ router.get('/admin/pending', auth, async (req, res) => {
     }
 
     const users = await User.find(filter)
-      .select('name email role companyName verification.status verification.documentsOnFile shipperVerification createdAt')
+      .select('name email role companyName mcNumber dotNumber verification.status verification.documentsOnFile shipperVerification createdAt')
       .sort({ createdAt: -1 })
       .limit(50);
 

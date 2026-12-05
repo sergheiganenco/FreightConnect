@@ -1,6 +1,6 @@
 // src/pages/Login.js
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { motion } from 'framer-motion';
@@ -13,6 +13,7 @@ import {
   Typography,
   InputAdornment,
   IconButton,
+  Alert,
 } from '@mui/material';
 import api from '../services/api';
 import {
@@ -34,6 +35,10 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const [signedUp] = useState(!!location.state?.signedUp);
+  useEffect(() => { // show it for this view only: a refresh or Back must not repeat it
+    if (location.state?.signedUp) navigate(location.pathname, { replace: true, state: null });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = async ({ email, password }) => {
     email = email.trim();
@@ -141,6 +146,10 @@ export default function Login() {
             Streamlining your freight operations with ease.
           </Typography>
         </motion.div>
+
+        {signedUp && (
+          <Alert severity="success" sx={{ mb: 2 }}>Account created. Sign in to continue.</Alert>
+        )}
 
         <Box
           component="form"

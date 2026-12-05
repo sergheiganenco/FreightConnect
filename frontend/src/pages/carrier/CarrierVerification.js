@@ -8,6 +8,8 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import api from '../../services/api';
 
+const MANUAL_REVIEW_MSG = 'Automatic FMCSA checks are not switched on yet. Our team will review your details and verify your account by hand. You will get a notification when it is done.';
+
 const STEPS = ['MC / DOT Lookup', 'Upload Documents', 'Confirmation'];
 
 const DOC_TYPES = [
@@ -28,9 +30,10 @@ export default function CarrierVerification({ onComplete }) {
   const [result, setResult] = useState(null); // verification.status/fmcsaData/insurance
   const [existing, setExisting] = useState(undefined); // undefined = loading; else the stored verification record
   const [reverify, setReverify] = useState(false);
+  const [manualReview, setManualReview] = useState(false); // FMCSA checks are off: a person verifies by hand
 
   useEffect(() => {
-    api.get('/verification/carrier/status').then(({ data }) => setExisting(data || null)).catch(() => setExisting(null));
+    api.get('/verification/carrier/status').then(({ data }) => { setExisting(data || null); if (data?.manualReview) { setManualReview(true); setLookupStatus('success'); setLookupMsg(MANUAL_REVIEW_MSG); } }).catch(() => setExisting(null));
   }, []);
 
   // Poll the async FMCSA + insurance verification result for a few seconds.
@@ -53,6 +56,7 @@ export default function CarrierVerification({ onComplete }) {
     setLookupStatus('loading');
     setLookupMsg('');
     setResult(null);
+    setManualReview(false);
     try {
       const body = {};
       if (mcNumber.trim()) body.mcNumber = mcNumber.trim();
@@ -60,7 +64,8 @@ export default function CarrierVerification({ onComplete }) {
       const { data } = await api.post('/verification/carrier/start', body);
       setLookupStatus('success');
       setLookupMsg(data.message);
-      pollStatus();
+      if (data.manualReview) setManualReview(true);
+      else pollStatus();
     } catch (err) {
       setLookupStatus('error');
       setLookupMsg(err.response?.data?.error || err.response?.data?.errors?.[0]?.msg || 'We could not start verification. Check the number and try again.');
@@ -207,7 +212,7 @@ export default function CarrierVerification({ onComplete }) {
           )}
 
           {/* Live FMCSA authority + real insurance-on-file result */}
-          {lookupStatus === 'success' && (
+          {lookupStatus === 'success' && !manualReview && (
             <Box sx={{ mt: 2, p: 2, borderRadius: 2, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)' }}>
               {!result ? (
                 <Stack direction="row" alignItems="center" spacing={1.5}>

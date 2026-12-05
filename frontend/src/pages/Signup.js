@@ -55,7 +55,7 @@ export default function Signup() {
         open: true,
         message: 'Account created. Sign in to continue.',
       });
-      setTimeout(() => navigate('/login'), 2000);
+      setTimeout(() => navigate('/login', { state: { signedUp: true } }), 2000);
     } catch (err) {
       setSnack({
         open: true,
