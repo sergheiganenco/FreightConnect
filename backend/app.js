@@ -48,11 +48,15 @@ const OPTIONAL_ENV = {
   FMCSA_API_KEY: 'Carrier FMCSA verification',
   EMAIL_USER: 'Email notifications & verification',
   EMAIL_PASS: 'Email notifications & verification',
+  FRONTEND_URL: 'Public site address used for links in emails',
 };
 const missingOptional = Object.entries(OPTIONAL_ENV).filter(([k]) => !process.env[k]);
 if (missingOptional.length) {
   console.warn(`[Startup] Optional env vars not set (features degraded):`);
   missingOptional.forEach(([k, desc]) => console.warn(`  - ${k}: ${desc}`));
+}
+if (process.env.NODE_ENV === 'production' && !process.env.FRONTEND_URL) {
+  console.warn('[Startup] FRONTEND_URL is not set: links in emails (password reset, verification, invoices) will point to http://localhost:3000. Set it to the site\'s public address.');
 }
 
 const app = express();

@@ -35,7 +35,7 @@ JWT_SECRET=<64+ char random>           # `openssl rand -hex 64`. Startup warns <
 NODE_ENV=production
 PORT=5000
 ALLOWED_ORIGINS=https://yourdomain.com,https://www.yourdomain.com
-FRONTEND_URL=https://yourdomain.com
+FRONTEND_URL=https://yourdomain.com    # public site address, no trailing slash; required once email is on (else email links point to localhost)
 ```
 
 ### Backend (payments / external — features degrade without them; startup logs which)
