@@ -91,6 +91,7 @@ let theme = createTheme({
           textTransform: 'none',
           // Every surface in the app is dark glass: keep disabled buttons readable instead of dark-on-dark.
           '&.Mui-disabled': { color: 'rgba(255,255,255,0.6)' },
+          '@media (max-width:599.95px)': { minHeight: 40 }, // touch target
         },
         contained: {
           '&.Mui-disabled': { color: 'rgba(255,255,255,0.6)', backgroundColor: 'rgba(255,255,255,0.12)' },
@@ -108,7 +109,7 @@ let theme = createTheme({
     MuiLink: { styleOverrides: { root: { color: '#c4b5fd' } } },
     MuiIconButton: {
       styleOverrides: {
-        root: { '&.Mui-disabled': { color: 'rgba(255,255,255,0.35)' } },
+        root: { '&.Mui-disabled': { color: 'rgba(255,255,255,0.35)' }, '@media (max-width:599.95px)': { minWidth: 40, minHeight: 40 } },
         colorPrimary: { color: '#c4b5fd' }, // brand purple is unreadable as an icon on dark
       },
     },
@@ -127,6 +128,7 @@ let theme = createTheme({
         root: {
           backdropFilter: 'blur(8px)',
           fontWeight: 500,
+          '@media (max-width:599.95px)': { '&.MuiChip-clickable': { minHeight: 40 } }, // touch target
         },
         outlined: {
           borderColor: surface.glassBorder,
@@ -179,6 +181,23 @@ let theme = createTheme({
           },
           '& .MuiInputLabel-root.Mui-focused': {
             color: brand.primary,
+          },
+        },
+      },
+    },
+    /* Browser autofill paints a pale rectangle over the input. Keep the dark field instead: an opaque inset shadow
+       in the field's colour, light text, the field's own corners, and a transition so Chrome's colour never lands. */
+    MuiOutlinedInput: {
+      styleOverrides: {
+        input: {
+          '&.MuiInputBase-inputAdornedStart': { paddingLeft: 4 },
+          '&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active': {
+            WebkitBoxShadow: '0 0 0 100px #2a2057 inset',
+            boxShadow: '0 0 0 100px #2a2057 inset',
+            WebkitTextFillColor: T.primary,
+            caretColor: T.primary,
+            borderRadius: 'inherit',
+            transition: 'background-color 99999s ease-in-out 0s',
           },
         },
       },
