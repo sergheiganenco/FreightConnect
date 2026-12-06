@@ -109,6 +109,32 @@ describe('load road distance', () => {
     expect((await Load.findById(load._id)).distanceMiles).toBe(900);
   });
 
+  test('backfill script: fills only the null-distance load, dry run writes nothing, rerun is a no-op, updatedAt kept', async () => {
+    const { backfill } = require('../../scripts/backfillLoadDistances');
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const has = await createTestLoad(shipper._id, { distanceMiles: 900, distanceSource: 'ors' });
+    const needs = await createTestLoad(shipper._id);
+    const noCoords = await createTestLoad(shipper._id, { originLat: null });
+    const before = (await Load.findById(needs._id)).updatedAt.getTime();
+    axios.get.mockResolvedValue(ors(1609344));
+    const run = (o) => backfill({ delayMs: 0, ...o });
+
+    expect((await run({ dryRun: true })).wouldProcess).toBe(1);
+    expect(axios.get).not.toHaveBeenCalled();
+    expect((await Load.findById(needs._id)).distanceMiles).toBeNull();
+
+    expect(await run()).toMatchObject({ scanned: 1, updated: 1 });
+    const after = await Load.findById(needs._id);
+    expect(after.distanceMiles).toBe(1000);
+    expect(after.updatedAt.getTime()).toBe(before);
+    expect((await Load.findById(has._id)).distanceMiles).toBe(900);
+    expect((await Load.findById(noCoords._id)).distanceMiles).toBeNull();
+
+    axios.get.mockClear();
+    expect(await run()).toMatchObject({ scanned: 0, updated: 0 });
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
   describe('GET /api/loads annotation', () => {
     let owner, oTok;
     const list = async (id) => (await request(app).get('/api/loads').set('Authorization', `Bearer ${oTok}`)).body.find((l) => String(l._id) === String(id));

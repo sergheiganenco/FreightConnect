@@ -71,7 +71,7 @@ async function backfill({ dryRun = false, limit = 0, delayMs = DEFAULT_DELAY_MS 
     }
     consecutiveFailures = 0;
 
-    const res = await Load.updateOne({ _id: load._id, distanceMiles: null }, { $set: fields });
+    const res = await Load.updateOne({ _id: load._id, distanceMiles: null }, { $set: fields }, { timestamps: false }); // keep updatedAt: monitors/fraud checks read it
     if (res.modifiedCount === 1) summary.updated++;
     else summary.skipped++; // filled concurrently since the query ran
   }
