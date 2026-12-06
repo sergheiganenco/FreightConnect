@@ -120,6 +120,7 @@ export default function Navbar() {
               color: 'inherit',
               font: 'inherit',
               p: 0,
+              minHeight: { xs: 40, sm: 0 },
               ...focusVisibleSx,
             }}
           >

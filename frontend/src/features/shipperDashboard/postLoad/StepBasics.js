@@ -52,6 +52,7 @@ export default function StepBasics({
       <Grid item xs={12} sm={6}>
         <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', pt: 1 }}>
           <FormControlLabel
+            sx={{ ml: { xs: '-7px', sm: undefined } }} // small switch has 7px padding: puts the visible track flush with the fields
             control={
               <Switch
                 checked={autoTitleEnabled}

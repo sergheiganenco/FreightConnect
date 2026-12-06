@@ -27,7 +27,7 @@ const linkSx = {
   textDecoration: 'none',
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 32,
+  minHeight: { xs: 40, sm: 32 },
   '&:hover': { color: text.primary, textDecoration: 'underline' },
   '&:focus-visible': focusRing,
 };
