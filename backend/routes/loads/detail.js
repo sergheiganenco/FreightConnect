@@ -91,16 +91,15 @@ module.exports = (router, shared) => {
       const denied = await browseDenial(load, req);
       if (denied) return res.status(denied.status).json({ error: denied.error });
 
-      if (!load.originLat || !load.originLng || !load.destinationLat || !load.destinationLng) {
+      if (![load.originLat, load.originLng, load.destinationLat, load.destinationLng].every(Number.isFinite)) {
         return res.status(400).json({
           error: "Load is missing required location coordinates.",
         });
       }
 
       if (!process.env.ORS_API_KEY) {
-        return res
-          .status(500)
-          .json({ error: "ORS_API_KEY is not set on the server" });
+        console.error("[loads/route] routing key not configured on the server");
+        return res.status(503).json({ error: "Route service unavailable" });
       }
 
       const r = await fetchOrsRoute(load.originLat, load.originLng, load.destinationLat, load.destinationLng);

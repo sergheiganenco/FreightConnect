@@ -55,6 +55,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
   const [route, setRoute] = useState([]);
   const [distance, setDistance] = useState(null);
   const [eta, setEta] = useState(null);
+  const [routeNote, setRouteNote] = useState(''); // why the road route is missing (caption under the map only)
   const [errorMessage, setError] = useState('');
   const [successMessage, setOk] = useState('');
   const [ratingOpen, setRatingOpen] = useState(false);
@@ -127,7 +128,13 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           setDistance(data.distance);
           setEta(data.estimatedTime);
         }
-      } catch { setError('Failed to fetch route.'); }
+      } catch (e) {
+        // Plain wording only; never show server text.
+        const m = String(e.response?.data?.error || '');
+        setRouteNote(/missing required location|coordinates/i.test(m) ? 'this load has no map location for pickup or delivery'
+          : /no valid route/i.test(m) ? 'no truck route was found between these points'
+          : 'the route service did not answer');
+      }
     })();
   }, [loadState._id]);
 
@@ -150,6 +157,8 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
   const hasCoord = (v) => typeof v === 'number' && Number.isFinite(v);
   const unlocated = !!loadState.locationProblem?.field
     || !(hasCoord(loadState.originLat) && hasCoord(loadState.originLng) && hasCoord(loadState.destinationLat) && hasCoord(loadState.destinationLng));
+  const straight = hasCoord(loadState.originLat) && hasCoord(loadState.originLng) && hasCoord(loadState.destinationLat) && hasCoord(loadState.destinationLng)
+    ? [[loadState.originLat, loadState.originLng], [loadState.destinationLat, loadState.destinationLng]] : null;
   const editLoad = () => navigate(`/dashboard/shipper/loads/${loadState._id}/edit`);
 
   // ── Operational: load this carrier's accepted load? ─────────────
@@ -418,11 +427,11 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           </Box>
           <Box>
             <Typography variant="caption" sx={{ color: T.muted, textTransform: 'uppercase', fontSize: '0.65rem', letterSpacing: 1 }}>Distance</Typography>
-            <Typography fontWeight={600}>{(loadState.distanceMiles || distance) ? `${loadState.distanceMiles || distance} miles` : 'Calculating\u2026'}</Typography>
+            <Typography fontWeight={600}>{(loadState.distanceMiles || distance) ? `${loadState.distanceMiles || distance} miles` : routeNote ? 'Not available' : 'Calculating\u2026'}</Typography>
           </Box>
           <Box>
             <Typography variant="caption" sx={{ color: T.muted, textTransform: 'uppercase', fontSize: '0.65rem', letterSpacing: 1 }}>ETA</Typography>
-            <Typography fontWeight={600}>{eta ? `${eta} hours` : 'Calculating\u2026'}</Typography>
+            <Typography fontWeight={600}>{eta ? `${eta} hours` : routeNote ? 'Not available' : 'Calculating\u2026'}</Typography>
           </Box>
           {loadState.commodityType && (
             <Box>
@@ -506,13 +515,16 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
         )}
 
         {/* Map */}
-        {route.length ? (
-          <MapContainer center={route[0]} zoom={6}
-                        style={{ height: 360, width: '100%', marginBottom: 16, borderRadius: 8, position: 'relative', zIndex: 0 }}>
+        {(route.length || straight) ? (
+          <>
+          <MapContainer key={route.length ? 'road' : 'straight'} bounds={route.length ? route : straight} boundsOptions={{ padding: [40, 40] }}
+                        style={{ height: 360, width: '100%', marginBottom: route.length ? 16 : 4, borderRadius: 8, position: 'relative', zIndex: 0 }}>
             <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-            <Marker position={route[0]} />
-            <Marker position={route[route.length - 1]} />
-            <Polyline positions={route} color="#6366f1" weight={3} />
+            <Marker position={route.length ? route[0] : straight[0]} />
+            <Marker position={route.length ? route[route.length - 1] : straight[1]} />
+            {route.length
+              ? <Polyline positions={route} color="#6366f1" weight={3} />
+              : <Polyline positions={straight} color="#6366f1" weight={3} dashArray="8 8" />}
             {carrierPos?.latitude && carrierPos?.longitude && (
               <Marker position={[carrierPos.latitude, carrierPos.longitude]} icon={TRUCK_ICON}>
                 <Popup>
@@ -532,8 +544,14 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
               </Marker>
             )}
           </MapContainer>
+          {!route.length && (
+            <Typography variant="caption" display="block" sx={{ mb: 2, color: T.muted }}>
+              Straight line shown. Road route not available{routeNote ? `: ${routeNote}` : ''}.
+            </Typography>
+          )}
+          </>
         ) : (
-          <Typography sx={{ mb: 2, color: T.muted }}>No route data available.</Typography>
+          <Typography sx={{ mb: 2, color: T.muted }}>No map: this load has no map location for pickup or delivery.</Typography>
         )}
 
         <Divider sx={{ my: 2, borderColor: surface.glassBorder }} />

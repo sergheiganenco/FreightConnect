@@ -109,6 +109,15 @@ describe('load road distance', () => {
     expect((await Load.findById(load._id)).distanceMiles).toBe(900);
   });
 
+  test('GET /:id/route with no key answers a generic 503 that does not name the key', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const load = await createTestLoad(shipper._id);
+    delete process.env.ORS_API_KEY;
+    const res = await request(app).get(`/api/loads/${load._id}/route`).set('Authorization', `Bearer ${sTok}`);
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('Route service unavailable');
+  });
+
   test('backfill script: fills only the null-distance load, dry run writes nothing, rerun is a no-op, updatedAt kept', async () => {
     const { backfill } = require('../../scripts/backfillLoadDistances');
     jest.spyOn(console, 'log').mockImplementation(() => {});
