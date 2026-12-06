@@ -239,7 +239,7 @@ export default function BidsSection({ load, setLoad, userRole, suggestion, formO
         </Box>
       )}
 
-      {isOwner && (
+      {(isOwner || userRole === 'admin') && (
         <Box mb={2}>
           <Button
             variant="text"
@@ -284,7 +284,7 @@ export default function BidsSection({ load, setLoad, userRole, suggestion, formO
                       }}
                     />
                   </Box>
-                  {isOpen && ['pending', 'countered'].includes(bid.status) && (
+                  {isOwner && isOpen && ['pending', 'countered'].includes(bid.status) && (
                     <Stack spacing={1} alignItems="flex-end">
                       {bid.status !== 'countered' && (
                         <>

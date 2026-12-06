@@ -60,6 +60,7 @@ export default function PickupRiskPanel({ load, userRole, onChanged }) {
   const [open, setOpen] = useState(false);
   const id = load?._id;
   const isCarrier = userRole === 'carrier';
+  const isAdmin = userRole === 'admin';
 
   useEffect(() => { setRisk(load?.pickupRisk || null); }, [id, load?.pickupRisk]);
 
@@ -125,7 +126,7 @@ export default function PickupRiskPanel({ load, userRole, onChanged }) {
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Chip label={v.label} size="small" sx={{ fontWeight: 700, bgcolor: tint(v.color, 0.3), color: T.primary, border: `1px solid ${v.color}` }} />
             <Button size="small" sx={{ color: T.primary }} onClick={() => setOpen((o) => !o)}>{open ? 'Hide details' : 'Why?'}</Button>
-            {releaseReason && <Button size="small" variant="contained" color="error" disabled={busy} onClick={openRelease}>Release to standby carriers</Button>}
+            {releaseReason && !isAdmin && <Button size="small" variant="contained" color="error" disabled={busy} onClick={openRelease}>Release to standby carriers</Button>}
           </Stack>
           <Collapse in={open}>{v.lines.map((l) => <Typography key={l} variant="body2" sx={{ mt: 0.5 }}>{l}</Typography>)}</Collapse>
         </Alert>

@@ -62,7 +62,7 @@ export default function PickupWindowPanel({ load, userRole, onChanged }) {
   const expiresAt = ch ? new Date(new Date(ch.proposedAt).getTime() + PROPOSAL_TTL_MS) : null;
   const expired = !!ch && expiresAt.getTime() < Date.now();
   const isCarrier = userRole === 'carrier';
-  const canEdit = ['shipper', 'admin'].includes(userRole) && ['open', 'accepted'].includes(load.status);
+  const canEdit = userRole === 'shipper' && ['open', 'accepted'].includes(load.status);
   const orig = dlg === 'delivery' ? load.deliveryTimeWindow || {} : agreed;
 
   const refresh = async () => {

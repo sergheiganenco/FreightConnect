@@ -24,7 +24,7 @@ const EXCEPTION_SEVERITIES = [
 ];
 
 // Problems reported on a booked load (delay, damage, shortage ...): the list and the form to report one.
-export default function ExceptionsSection({ load, onOk }) {
+export default function ExceptionsSection({ load, onOk, userRole }) {
   // ── Exception state ─────────────────────────────────────────────
   const [exceptions, setExceptions] = useState([]);
   const [showExceptions, setShowExceptions] = useState(false);
@@ -79,7 +79,7 @@ export default function ExceptionsSection({ load, onOk }) {
     setExcSaving(false);
   };
 
-  if (!canFileException) return null;
+  if (!canFileException || (userRole === 'admin' && !exceptions.length)) return null; // admin reads only
   return (
       <Box mb={2}>
         <Divider sx={{ mb: 2, borderColor: surface.glassBorder }} />
@@ -101,7 +101,7 @@ export default function ExceptionsSection({ load, onOk }) {
                 {showExceptions ? 'Hide' : 'View'}
               </Button>
             )}
-            <Button
+            {userRole !== 'admin' && <Button
               size="small"
               variant={showExcForm ? 'outlined' : 'contained'}
               startIcon={<WarningAmberIcon />}
@@ -114,7 +114,7 @@ export default function ExceptionsSection({ load, onOk }) {
               }}
             >
               File Exception
-            </Button>
+            </Button>}
           </Stack>
         </Stack>
 

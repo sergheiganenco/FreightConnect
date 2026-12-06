@@ -16,7 +16,7 @@ const DISPUTE_TYPES = [
 ];
 
 // Disputes: the notice once one is filed, and the form either side uses to file one.
-export default function DisputeSection({ load, setLoad, onOk }) {
+export default function DisputeSection({ load, setLoad, onOk, userRole }) {
   // ── Dispute state ───────────────────────────────────────────────
   const [showDisputeForm, setShowDisputeForm] = useState(false);
   const [dispType, setDispType] = useState('cargo_damage');
@@ -27,7 +27,7 @@ export default function DisputeSection({ load, setLoad, onOk }) {
   const [dispError, setDispError] = useState('');
 
   // Disputes: either party, on in-transit/delivered loads only (matches backend).
-  const canDispute = ['in-transit', 'delivered'].includes(load.status);
+  const canDispute = userRole !== 'admin' && ['in-transit', 'delivered'].includes(load.status);
 
   const handleFileDispute = async () => {
     if (!dispReason.trim()) { setDispError('Please describe the issue.'); return; }

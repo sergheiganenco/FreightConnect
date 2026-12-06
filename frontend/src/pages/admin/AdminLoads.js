@@ -16,19 +16,15 @@ import {
   Chip,
   IconButton,
   Tooltip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  Grid,
   TextField,
   Select,
   MenuItem,
   InputAdornment,
 } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import CloseIcon from "@mui/icons-material/Close";
 import FilterListIcon from "@mui/icons-material/FilterList";
 import api from "../../services/api";
+import LoadDetailsModal from "../../components/LoadDetailsModal";
 
 const columns = [
   { id: "title", label: "Title", minWidth: 110 },
@@ -56,8 +52,7 @@ export default function AdminLoads() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Modal state
-  const [modalOpen, setModalOpen] = useState(false);
+  // Selected load (shared details dialog)
   const [selectedLoad, setSelectedLoad] = useState(null);
 
   // Filters state
@@ -117,11 +112,9 @@ export default function AdminLoads() {
 
   const openModal = (load) => {
     setSelectedLoad(load);
-    setModalOpen(true);
   };
 
   const closeModal = () => {
-    setModalOpen(false);
     setSelectedLoad(null);
   };
 
@@ -476,91 +469,7 @@ export default function AdminLoads() {
         )}
       </Paper>
 
-      {/* View Details Modal */}
-      <Dialog open={modalOpen} onClose={closeModal} maxWidth="sm" fullWidth>
-        <DialogTitle
-          sx={{
-            bgcolor: "#6342F5",
-            color: "#fff",
-            fontWeight: 800,
-            letterSpacing: 1,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between"
-          }}
-        >
-          Load Details
-          <IconButton onClick={closeModal} sx={{ color: "#fff" }}>
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent sx={{ bgcolor: "rgba(124,140,248,0.1)" }}>
-          {selectedLoad && (
-            <Grid container spacing={2} sx={{ p: 1 }}>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Title</Typography>
-                <Typography sx={{ mb: 2 }}>{selectedLoad.title || "N/A"}</Typography>
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Status</Typography>
-                <Chip
-                  label={selectedLoad.status?.toUpperCase() || "OPEN"}
-                  size="small"
-                  sx={{
-                    bgcolor: selectedLoad.status === "delivered"
-                      ? "#34D399"
-                      : selectedLoad.status === "pending"
-                        ? "#F59E42"
-                        : "#6366f1",
-                    color: "#fff",
-                    fontWeight: 700,
-                    px: 1.5,
-                    mb: 2
-                  }}
-                />
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Shipper</Typography>
-                <Typography sx={{ mb: 2 }}>
-                  {selectedLoad.shipperName || (selectedLoad.postedBy && selectedLoad.postedBy.name) || "N/A"}
-                </Typography>
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Amount</Typography>
-                <Typography sx={{ mb: 2 }}>
-                  {selectedLoad.rate ? `$${Number(selectedLoad.rate).toLocaleString()}` : "N/A"}
-                </Typography>
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Origin</Typography>
-                <Typography sx={{ mb: 2 }}>{selectedLoad.origin || "N/A"}</Typography>
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Destination</Typography>
-                <Typography sx={{ mb: 2 }}>{selectedLoad.destination || "N/A"}</Typography>
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Created</Typography>
-                <Typography sx={{ mb: 2 }}>
-                  {selectedLoad.createdAt ? new Date(selectedLoad.createdAt).toLocaleString() : "—"}
-                </Typography>
-              </Grid>
-              <Grid item xs={6}>
-                <Typography fontWeight={700} color="#6366f1">Equipment Type</Typography>
-                <Typography sx={{ mb: 2 }}>
-                  {selectedLoad.equipmentType || "N/A"}
-                </Typography>
-              </Grid>
-              <Grid item xs={12}>
-                <Typography fontWeight={700} color="#6366f1">Description</Typography>
-                <Typography sx={{ mb: 2 }}>
-                  {selectedLoad.description || "No description provided."}
-                </Typography>
-              </Grid>
-            </Grid>
-          )}
-        </DialogContent>
-      </Dialog>
+      {selectedLoad && <LoadDetailsModal load={selectedLoad} userRole="admin" onClose={closeModal} />}
     </Box>
   );
 }

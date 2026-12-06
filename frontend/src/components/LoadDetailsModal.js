@@ -611,19 +611,19 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
 
         {/* ── Pickup handshake (anti-impersonation) ── */}
         <Box ref={noticeFocus === 'pickup' ? noticeTargetRef : undefined}>
-          <PickupHandshakePanel load={loadState} userRole={userRole} />
+          {userRole !== 'admin' && <PickupHandshakePanel load={loadState} userRole={userRole} />}
         </Box>
 
         {/* ── Photo record at pickup / delivery ── */}
         {(['accepted', 'in-transit', 'delivered'].includes(loadState.status) || (loadState.status === 'open' && userRole !== 'carrier')) && ['carrier', 'shipper', 'admin'].includes(userRole) && (
           <Box ref={noticeFocus === 'photos' ? noticeTargetRef : undefined}>
-            <LoadEvidencePanel loadId={loadState._id} userRole={userRole} status={loadState.status} />
+            <LoadEvidencePanel loadId={loadState._id} userRole={userRole} status={loadState.status} readOnly={userRole === 'admin'} />
           </Box>
         )}
 
-        <ExceptionsSection load={loadState} onOk={setOk} />
+        <ExceptionsSection load={loadState} onOk={setOk} userRole={userRole} />
 
-        <DisputeSection load={loadState} setLoad={setLoadState} onOk={setOk} />
+        <DisputeSection load={loadState} setLoad={setLoadState} onOk={setOk} userRole={userRole} />
 
         {/* ── Reefer Temperature Monitor ── */}
         {loadState.reefer?.enabled && ['accepted', 'in-transit', 'delivered'].includes(loadState.status) && (
@@ -717,7 +717,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
             </Stack>
           ) : (
             <DialogActions disableSpacing sx={{ p: 0 }}>
-              {loadState.status === 'delivered' && (
+              {loadState.status === 'delivered' && userRole !== 'admin' && (
                 <Button variant="outlined" color="secondary" onClick={() => setRatingOpen(true)} startIcon={<StarIcon />} sx={{ mr: 2, borderRadius: 9999, textTransform: 'none' }}>
                   Rate {userRole === 'carrier' ? 'Shipper' : 'Carrier'}
                 </Button>
