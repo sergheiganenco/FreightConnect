@@ -25,6 +25,7 @@ const Load = require('../models/Load');
 const User = require('../models/User');
 const StatusHistory = require('../models/StatusHistory');
 const { notifyUserSafe } = require('../utils/notifyUser');
+const { configuredSiteUrl } = require('../utils/siteUrl');
 const { signDockToken, parseDockToken, carrierIdentity } = require('../services/pickupVerificationService');
 
 // The link is bound to the booking: the carrier is part of what is signed, so if the load is unbooked or rebooked to
@@ -59,7 +60,7 @@ router.post('/loads/:id/delivery-pass', auth, param('id').isMongoId().withMessag
     // The address in the QR code is ours: the configured site, or the caller's origin only when it is on the allowed list.
     const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean);
     const asked = req.get('origin') || '';
-    const origin = (process.env.FRONTEND_URL || (allowed.includes(asked) || process.env.NODE_ENV !== 'production' ? asked : '') || '').replace(/\/$/, '');
+    const origin = (configuredSiteUrl() || (allowed.includes(asked) || process.env.NODE_ENV !== 'production' ? asked : '') || '').replace(/\/$/, '');
     let qr = null;
     if (qrcode && origin) { try { qr = await qrcode.toDataURL(origin + linkPath, { margin: 1, width: 320 }); } catch (_) { /* no QR */ } }
     res.status(201).json({ token, path: linkPath, url: origin ? origin + linkPath : null, qr, expiresAt });

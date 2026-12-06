@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const { configuredSiteUrl } = require('./utils/siteUrl');
 const morgan = require('morgan');
 const multer = require('multer');
 const path = require('path');
@@ -55,8 +56,8 @@ if (missingOptional.length) {
   console.warn(`[Startup] Optional env vars not set (features degraded):`);
   missingOptional.forEach(([k, desc]) => console.warn(`  - ${k}: ${desc}`));
 }
-if (process.env.NODE_ENV === 'production' && !process.env.FRONTEND_URL) {
-  console.warn('[Startup] FRONTEND_URL is not set: links in emails (password reset, verification, invoices) will point to http://localhost:3000. Set it to the site\'s public address.');
+if (process.env.NODE_ENV === 'production' && !configuredSiteUrl()) {
+  console.warn('[Startup] FRONTEND_URL is not set (and this is not on Render): links in emails (password reset, verification, invoices) will point to http://localhost:3000. Set it to the site\'s public address.');
 }
 
 const app = express();

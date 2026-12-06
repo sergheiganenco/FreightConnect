@@ -11,6 +11,7 @@ const Invoice = require('../models/Invoice');
 const Load    = require('../models/Load');
 const User    = require('../models/User');
 const { sendEmail } = require('../services/emailService');
+const { siteUrl } = require('../utils/siteUrl');
 
 /**
  * Generate professional HTML invoice email body
@@ -119,7 +120,7 @@ function buildInvoiceHTML(invoice, load, shipper, carrier) {
       <p style="margin:0 0 8px;font-size:13px;color:#666;">Payment Terms: ${load.paymentTerms || 'Net 30 days'}</p>
       <p style="margin:0 0 24px;font-size:13px;color:#666;">Please log in to your FreightConnect dashboard to view the full invoice and make a payment.</p>
 
-      <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/dashboard/shipper/payments"
+      <a href="${siteUrl()}/dashboard/shipper/payments"
          style="display:inline-block;background:#1a237e;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;">
         View Invoice
       </a>

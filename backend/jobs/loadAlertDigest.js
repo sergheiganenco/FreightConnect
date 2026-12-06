@@ -15,6 +15,7 @@ const cron = require('node-cron');
 const Load = require('../models/Load');
 const User = require('../models/User');
 const AlertPreference = require('../models/AlertPreference');
+const { siteUrl } = require('../utils/siteUrl');
 const { carrierOpenVisibleConditions, blockedOwnerIds } = require('../services/loadVisibility');
 
 async function sendDigestEmail(to, subject, html) {
@@ -59,7 +60,7 @@ function buildDigestHtml(loads, carrierName) {
       </tr>`;
   }).join('');
 
-  const appUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  const appUrl = siteUrl();
 
   return `
     <!DOCTYPE html>

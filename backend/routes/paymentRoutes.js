@@ -23,7 +23,7 @@ const ledgerService = require('../services/ledgerService');
 
 
 const { PLATFORM_FEE_PCT } = require('../config/fees'); // single source of truth (shared with tax layer)
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const { siteUrl } = require('../utils/siteUrl');
 
 // Routes that cannot do anything without Stripe answer 503; the handler finds the client on req.stripe.
 function stripeRequired(req, res, next) {
@@ -56,8 +56,8 @@ router.post('/connect/onboard', auth, stripeRequired, async (req, res) => {
 
     const accountLink = await req.stripe.accountLinks.create({
       account: accountId,
-      refresh_url: `${FRONTEND_URL}/dashboard/carrier/payments?onboard=refresh`,
-      return_url:  `${FRONTEND_URL}/dashboard/carrier/payments?onboard=success`,
+      refresh_url: `${siteUrl()}/dashboard/carrier/payments?onboard=refresh`,
+      return_url:  `${siteUrl()}/dashboard/carrier/payments?onboard=success`,
       type: 'account_onboarding',
     });
 

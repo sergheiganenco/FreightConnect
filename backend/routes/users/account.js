@@ -10,6 +10,7 @@ const { authLimiter } = require("../../middlewares/rateLimiter");
 const Company = require('../../models/Company');
 const companyNormalize = require('../../utils/companyNormalize');
 const crypto = require('crypto');
+const { siteUrl } = require('../../utils/siteUrl');
 const { sendEmail, emailConfigured } = require('../../services/emailService');
 const mfaService = require('../../services/mfaService');
 const { setFileCookie } = require('../../middlewares/fileAccess');
@@ -105,7 +106,7 @@ router.post("/signup", authLimiter, signupValidation, validate, async (req, res)
     await newUser.save();
 
     // 5c. Send verification email (non-blocking)
-    const verifyUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/verify-email?token=${verificationToken}&email=${encodeURIComponent(email)}`;
+    const verifyUrl = `${siteUrl()}/verify-email?token=${verificationToken}&email=${encodeURIComponent(email)}`;
     try {
       const nodemailer = require('nodemailer');
       const transporter = nodemailer.createTransport({
@@ -182,7 +183,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
       user.set('passwordResetExpires', new Date(Date.now() + 3600000)); // 1 hour
       await user.save();
 
-      const resetUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
+      const resetUrl = `${siteUrl()}/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
       try {
         await sendEmail({
           to: email,
