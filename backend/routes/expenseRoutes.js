@@ -16,7 +16,7 @@ const express = require('express');
 const router  = express.Router();
 const auth    = require('../middlewares/authMiddleware');
 const Expense = require('../models/Expense');
-const multer  = require('multer');
+const { uploadSingle } = require('../middlewares/evidenceUpload');
 const path    = require('path');
 const fs      = require('fs');
 
@@ -24,11 +24,7 @@ const fs      = require('fs');
 const receiptsDir = path.join(__dirname, '..', 'public', 'documents', 'receipts');
 if (!fs.existsSync(receiptsDir)) fs.mkdirSync(receiptsDir, { recursive: true });
 
-const storage = multer.diskStorage({
-  destination: receiptsDir,
-  filename: (_req, file, cb) => cb(null, `rcpt_${Date.now()}${path.extname(file.originalname)}`),
-});
-const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 } }); // 10 MB
+const upload = { single: (field) => uploadSingle(receiptsDir, field, { prefix: 'rcpt', maxBytes: 10 * 1024 * 1024 }) }; // 10 MB
 
 // ── Carrier-only guard ───────────────────────────────────────────────────────
 function carrierOnly(req, res, next) {

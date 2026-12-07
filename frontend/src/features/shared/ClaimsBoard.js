@@ -29,7 +29,7 @@ import GavelIcon from '@mui/icons-material/Gavel';
 import SendIcon from '@mui/icons-material/Send';
 import AddIcon from '@mui/icons-material/Add';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
-import api from '../../services/api';
+import api, { API_ROOT } from '../../services/api';
 import LoadEvidencePanel from './LoadEvidencePanel';
 import {
   brand, semantic, claimStatus as EX_STATUS, surface,
@@ -349,6 +349,7 @@ function ClaimDrawer({ claim, myId, role, onClose, onUpdated }) {
   if (!claim) return null;
 
   const load = claim.loadId || claim.load;
+  const evidenceLinks = (claim.evidenceUrls || []).filter((u) => typeof u === 'string' && u.startsWith('/documents/'));
 
   return (
     <Drawer
@@ -423,21 +424,21 @@ function ClaimDrawer({ claim, myId, role, onClose, onUpdated }) {
       </Typography>
 
       {/* Evidence */}
-      {Array.isArray(claim.evidence) && claim.evidence.length > 0 && (
+      {evidenceLinks.length > 0 && (
         <>
           <Typography variant="caption" sx={{ color: ST.accepted, fontWeight: 700, display: 'block', mb: 0.5 }}>
-            EVIDENCE ({claim.evidence.length})
+            EVIDENCE ({evidenceLinks.length})
           </Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap" gap={0.5} mb={2}>
-            {claim.evidence.map((ev, i) => (
+            {evidenceLinks.map((url, i) => (
               <Chip
-                key={ev._id || ev.url || i}
+                key={url}
                 component="a"
                 clickable
-                href={ev.url || ev.path}
+                href={`${API_ROOT}${url}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                label={ev.name || ev.filename || `File ${i + 1}`}
+                label={`File ${i + 1}`}
                 size="small"
                 sx={{ bgcolor: surface.glassHover, color: brand.indigoLight, fontSize: '0.68rem' }}
               />

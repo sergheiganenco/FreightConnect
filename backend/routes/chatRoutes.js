@@ -150,10 +150,10 @@ router.get('/channels/:channelId/messages', auth, async (req, res) => {
 // POST /api/chat/channels/:channelId/messages
 // Send a message
 // ----------------------------------------
-// Attachments must point at our own served uploads (/documents/...), never an arbitrary or script URL.
+// Attachments must be our own evidence uploads, never an arbitrary or script URL (no client sends any today).
 const attachmentRules = [
   body('attachments').optional().isArray({ max: 10 }).withMessage('Up to 10 attachments per message'),
-  body('attachments.*.url').matches(/^\/documents\/[A-Za-z0-9._/-]+$/).not().contains('..').withMessage('Attachment url must be an uploaded file path'),
+  body('attachments.*.url').matches(/^\/documents\/evidence\/[A-Za-z0-9._-]+$/).withMessage('Attachment url must be an uploaded evidence file'),
   body('attachments.*.filename').optional().isString().isLength({ max: 200 }),
 ];
 router.post('/channels/:channelId/messages', auth, attachmentRules, validate, async (req, res) => {

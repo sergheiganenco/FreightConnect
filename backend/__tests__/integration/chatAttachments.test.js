@@ -1,4 +1,4 @@
-/** Integration: chat message attachments must be our own /documents paths. */
+/** Integration: chat message attachments must be our own evidence files. */
 require('../setup');
 const express = require('express');
 const request = require('supertest');
@@ -16,12 +16,12 @@ test('bad attachment urls are rejected with 400; a valid upload path is accepted
   await Channel.create({ channelType: 'direct', channelId, participants: [{ user: a._id, role: 'shipper' }, { user: b._id, role: 'carrier' }] });
   const send = (body) => request(app).post(`/api/chat/channels/${channelId}/messages`).set({ Authorization: `Bearer ${generateToken(a)}` }).send({ content: 'hi', ...body });
 
-  for (const url of ['//evil.example/x', 'javascript:alert(1)', 'https://evil.example/a', '/documents/../etc/passwd']) {
+  for (const url of ['//evil.example/x', 'javascript:alert(1)', 'https://evil.example/a', '/documents/../etc/passwd', '/documents/uploads/a.pdf', '/documents/evidence/../uploads/a.pdf']) {
     expect((await send({ attachments: [{ url, filename: 'f' }] })).status).toBe(400);
   }
-  expect((await send({ attachments: Array(11).fill({ url: '/documents/uploads/a.pdf' }) })).status).toBe(400);
+  expect((await send({ attachments: Array(11).fill({ url: '/documents/evidence/ev-a.pdf' }) })).status).toBe(400);
   expect((await send({})).status).toBe(201);
-  const ok = await send({ attachments: [{ url: '/documents/uploads/a.pdf', filename: 'a.pdf' }] });
+  const ok = await send({ attachments: [{ url: '/documents/evidence/ev-a.pdf', filename: 'a.pdf' }] });
   expect(ok.status).toBe(201);
-  expect(ok.body.attachments[0].url).toBe('/documents/uploads/a.pdf');
+  expect(ok.body.attachments[0].url).toBe('/documents/evidence/ev-a.pdf');
 });

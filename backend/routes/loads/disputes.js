@@ -34,7 +34,6 @@ module.exports = (router, shared) => {
 
       const userId = req.user.userId;
       const role   = req.user.role;
-      const { evidenceUrls } = req.body;
       const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
       const reason = text(req.body.reason, 2000);
       const evidence = text(req.body.evidence, 2000);
@@ -101,11 +100,7 @@ module.exports = (router, shared) => {
           title: `Dispute: ${type}`,
           description: reason,
           claimAmount: claimAmountCents ? claimAmountCents / 100 : undefined,
-          // Only accept internal evidence paths (from our upload endpoint).
-          // Reject javascript:/data:/external URLs — stored-XSS / phishing vector.
-          evidenceUrls: Array.isArray(evidenceUrls)
-            ? evidenceUrls.filter((u) => typeof u === 'string' && /^\/documents\/[A-Za-z0-9._/-]+$/.test(u)).slice(0, 20)
-            : [],
+          evidenceUrls: [], // client paths are not stored (they would grant file access); files go through POST /exceptions/:id/evidence
           status: 'open',
           notes: evidence ? [{ content: evidence, author: userId, authorRole: exRole, createdAt: new Date() }] : [],
         });

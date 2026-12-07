@@ -61,6 +61,7 @@ const ExpenseSchema = new Schema({
 
 // Compound indexes for common queries
 ExpenseSchema.index({ carrier: 1, date: -1 });
+ExpenseSchema.index({ carrier: 1, receiptUrl: 1 }, { sparse: true }); // file access: is this receipt mine
 ExpenseSchema.index({ carrier: 1, category: 1 });
 ExpenseSchema.index({ carrier: 1, date: 1, category: 1 }); // for date-range + category filters
 ExpenseSchema.index({ carrier: 1, isDeductible: 1, date: 1 }); // tax-summary deductible aggregation

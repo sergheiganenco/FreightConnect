@@ -64,5 +64,6 @@ const ExceptionSchema = new mongoose.Schema({
 ExceptionSchema.index({ loadId: 1 });
 ExceptionSchema.index({ status: 1, createdAt: -1 });
 ExceptionSchema.index({ filedBy: 1 });
+ExceptionSchema.index({ evidenceUrls: 1 }); // file access looks an exception up by an evidence file's path
 
 module.exports = mongoose.model('Exception', ExceptionSchema);

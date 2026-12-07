@@ -353,6 +353,8 @@ const UserSchema = new mongoose.Schema({
 // Indexes for common query patterns (email already unique-indexed via field option)
 UserSchema.index({ role: 1 });
 UserSchema.index({ 'verification.status': 1 });
+UserSchema.index({ 'verification.documentsOnFile.filename': 1 }, { sparse: true }); // file access: whose verification document is this
+UserSchema.index({ 'shipperVerification.documentsOnFile.filename': 1 }, { sparse: true });
 
 // The company an account belongs to, identified by its OWNER's user id.
 // Owners resolve to themselves; sub-accounts resolve to their parent.

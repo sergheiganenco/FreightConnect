@@ -46,7 +46,7 @@ describe('stored documents', () => {
 
     for (const u of [shipper, carrier, admin]) expect((await request(app).get(bol).set('Cookie', await cookieFor(u))).status).toBe(200);
     expect((await request(app).get(bol).set('Cookie', await cookieFor(stranger))).status).toBe(404);
-    expect((await request(app).get(other).set('Cookie', await cookieFor(stranger))).status).toBe(200);
+    expect((await request(app).get(other).set('Cookie', await cookieFor(stranger))).status).toBe(404); // no record owns it: admin only
     // the phone app sends its session token instead of a cookie
     expect((await as('get', bol, carrier)).status).toBe(200);
     expect((await as('get', bol, stranger)).status).toBe(404);

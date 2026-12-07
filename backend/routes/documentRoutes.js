@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const puppeteer = require('puppeteer');
-const multer = require('multer');
+const { uploadSingle } = require('../middlewares/evidenceUpload');
 const auth = require('../middlewares/authMiddleware');
 const Load = require('../models/Load');
 const { pickupBlockers } = require('../services/evidenceService');
@@ -15,7 +15,7 @@ const router = express.Router();
 const uploadsDir = path.join(__dirname, '../public/documents/uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
-const upload = multer({ dest: uploadsDir, limits: { fileSize: 25 * 1024 * 1024 } });
+const upload = { single: (field) => uploadSingle(uploadsDir, field, { prefix: 'doc', maxBytes: 25 * 1024 * 1024 }) };
 
 // Only load participants (shipper/carrier company) or an admin may read/generate a
 // load's documents. Compared at the company level so sub-accounts are recognized.
@@ -173,7 +173,7 @@ router.post('/upload-pod/:loadId', auth, upload.single('file'), async (req, res)
     if (!isLoadParticipant(load, req)) return res.status(403).json({ error: 'Forbidden' });
 
     // Derive the filename from the validated ObjectId, preserving the real extension.
-    const ext = path.extname(req.file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '') || '.pdf';
+    const ext = path.extname(req.file.filename); // server-chosen from the allowlist
     const newFileName = `${load._id}-pod${ext}`;
     const destPath = path.join(uploadsDir, newFileName);
     fs.renameSync(req.file.path, destPath);
@@ -199,23 +199,6 @@ router.post('/upload', auth, upload.single('file'), async (req, res) => {
     res.status(500).json({ error: 'Failed to upload document' });
   }
 });
-
-// ------------------------------
-// Secure File Access — requires auth + path traversal protection
-router.get('/test-pdf/:filename', auth, (req, res) => {
-  // Strip any directory components — only the bare filename is allowed
-  const safeName = path.basename(req.params.filename);
-  const filePath = path.join(uploadsDir, safeName);
-
-  // Verify the resolved path stays within uploadsDir
-  if (!filePath.startsWith(uploadsDir + path.sep) && filePath !== uploadsDir) {
-    return res.status(400).json({ error: 'Invalid filename' });
-  }
-  if (!fs.existsSync(filePath)) return res.status(404).send('Not found');
-  res.setHeader('Content-Type', 'application/pdf');
-  res.sendFile(filePath);
-});
-
 
 router.post('/generate-invoice', auth, async (req, res) => {
   const { loadId } = req.body;
@@ -393,7 +376,7 @@ router.post('/pod/:loadId', auth, upload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
     // Preserve the real extension (photos are JP/PNG, not PDF).
-    const ext = path.extname(req.file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '') || '.pdf';
+    const ext = path.extname(req.file.filename); // server-chosen from the allowlist
     const newFileName = `${load._id}-pod${ext}`;
     const destPath = path.join(uploadsDir, newFileName);
     fs.renameSync(req.file.path, destPath);

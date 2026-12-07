@@ -4,7 +4,6 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const { configuredSiteUrl } = require('./utils/siteUrl');
 const morgan = require('morgan');
-const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -150,13 +149,6 @@ mongoose.connect(process.env.MONGO_URI)
 const uploadPath = path.join(__dirname, 'public', 'documents', 'uploads');
 if (!fs.existsSync(uploadPath)) fs.mkdirSync(uploadPath, { recursive: true });
 
-// Multer Storage Configuration
-const storage = multer.diskStorage({
-  destination: uploadPath, // will be 'public/documents/uploads'
-  filename: (req, file, cb) => cb(null, Date.now() + path.extname(file.originalname)),
-});
-const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } }); // 25 MB cap
-
 // ── Security middleware ──────────────────────────────────────────────────────
 app.use(requestId);       // Attach unique request ID for tracing
 app.use(sanitizeInput);   // Strip NoSQL injection operators from all inputs
@@ -174,19 +166,13 @@ app.use('/api/', tosGuard);
 const { auditRequests } = require('./middlewares/auditLogger');
 app.use('/api/', auditRequests());
 
-// File upload route — requires auth
-app.post('/api/documents/upload', auth, upload.single('file'), (req, res) => {
-  res.json({ message: 'File uploaded successfully', filePath: req.file.path });
-});
-
 // Static uploads serving. nosniff everywhere; dispute evidence is served as an
 // attachment (never rendered/executed inline) with a locked-down CSP — defense
 // in depth against stored XSS from uploaded files.
-const nosniff = (res) => res.setHeader('X-Content-Type-Options', 'nosniff');
 // Stored documents are never public: signed-in users only, and a load's own documents only for its parties (middlewares/fileAccess).
-const { requireFileAccess } = require('./middlewares/fileAccess');
-app.use('/documents/uploads', requireFileAccess, express.static(path.join(__dirname, 'public/documents/uploads'), { setHeaders: nosniff }));
-app.use('/documents/receipts', requireFileAccess, express.static(path.join(__dirname, 'public/documents/receipts'), { setHeaders: nosniff }));
+const { requireFileAccess, hardenUploads } = require('./middlewares/fileAccess');
+app.use('/documents/uploads', requireFileAccess, express.static(path.join(__dirname, 'public/documents/uploads'), { setHeaders: hardenUploads }));
+app.use('/documents/receipts', requireFileAccess, express.static(path.join(__dirname, 'public/documents/receipts'), { setHeaders: hardenUploads }));
 // Load photo evidence is PRIVATE: stored on the persistent disk under documents/ but never
 // served statically - explicit 404 so a future broader static mount cannot expose it.
 app.use('/documents/load-evidence', (req, res) => res.status(404).end());

@@ -84,5 +84,6 @@ ClaimSchema.index({ loadId: 1 });
 ClaimSchema.index({ status: 1, createdAt: -1 });
 ClaimSchema.index({ claimant: 1 });
 ClaimSchema.index({ respondent: 1 });
+ClaimSchema.index({ evidenceUrls: 1 }); // file access looks a claim up by an evidence file's path
 
 module.exports = mongoose.model('Claim', ClaimSchema);

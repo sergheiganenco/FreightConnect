@@ -31,7 +31,7 @@ describe('Dispute evidence', () => {
   let app;
   beforeAll(() => { app = buildApp(); });
 
-  test('filing a dispute with evidenceUrls stores them on the Exception', async () => {
+  test('filing a dispute ignores a client-sent evidenceUrls (files go through the upload endpoint)', async () => {
     const { shipper, load } = await inTransitLoad();
     const res = await request(app)
       .put(`/api/loads/${load._id}/dispute`)
@@ -39,7 +39,7 @@ describe('Dispute evidence', () => {
       .send({ reason: 'damaged', type: 'cargo_damage', evidenceUrls: ['/documents/evidence/a.jpg', '/documents/evidence/b.pdf'] });
     expect(res.status).toBe(200);
     const ex = await Exception.findOne({ loadId: load._id });
-    expect(ex.evidenceUrls).toEqual(['/documents/evidence/a.jpg', '/documents/evidence/b.pdf']);
+    expect(ex.evidenceUrls).toEqual([]);
   });
 
   test('a party can upload evidence files → URLs appended', async () => {
@@ -86,7 +86,7 @@ describe('Dispute evidence', () => {
     expect(res.status).toBe(400);
   });
 
-  test('dispute evidenceUrls: javascript:/data:/external URLs are dropped', async () => {
+  test('dispute evidenceUrls: nothing sent by the client is stored', async () => {
     const { shipper, load } = await inTransitLoad();
     const res = await request(app)
       .put(`/api/loads/${load._id}/dispute`)
@@ -97,6 +97,6 @@ describe('Dispute evidence', () => {
       });
     expect(res.status).toBe(200);
     const ex = await Exception.findOne({ loadId: load._id });
-    expect(ex.evidenceUrls).toEqual(['/documents/evidence/ok.jpg']);
+    expect(ex.evidenceUrls).toEqual([]);
   });
 });

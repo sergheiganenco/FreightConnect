@@ -71,4 +71,18 @@ function uploadEvidence(req, res, next) {
   });
 }
 
-module.exports = { evidenceUpload, uploadEvidence };
+// Single-file upload into `dir` with the same allowlist: random server-made name, extension from the mimetype map
+// (never the client's), bad type / too large -> clean 400.
+function uploadSingle(dir, field, { prefix = 'up', maxBytes = 15 * 1024 * 1024 } = {}) {
+  const m = multer({
+    storage: multer.diskStorage({
+      destination: dir,
+      filename: (req, file, cb) => cb(null, `${prefix}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ALLOWED_EVIDENCE[file.mimetype] || '.bin'}`),
+    }),
+    limits: { fileSize: maxBytes },
+    fileFilter: (req, file, cb) => { const ok = evidenceAllowed(file); cb(ok ? null : new Error('Only JPG, PNG, GIF, WEBP, or PDF files are allowed'), ok); },
+  }).single(field);
+  return (req, res, next) => m(req, res, (err) => (err ? res.status(400).json({ error: err.message || 'Upload rejected' }) : next()));
+}
+
+module.exports = { evidenceUpload, uploadEvidence, uploadSingle };
