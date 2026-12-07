@@ -195,18 +195,6 @@ router.post('/upload-pod/:loadId', auth, upload.single('file'), async (req, res)
   }
 });
 
-// ------------------------------
-// Generic Document Upload (optional)
-// ------------------------------
-router.post('/upload', auth, upload.single('file'), async (req, res) => {
-  try {
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    res.json({ filePath: `/documents/uploads/${req.file.filename}` });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to upload document' });
-  }
-});
-
 router.post('/generate-invoice', auth, async (req, res) => {
   try {
     return await invoicePdfFor(req.body.loadId, req, res);

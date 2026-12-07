@@ -34,7 +34,7 @@ describe('upload hardening', () => {
     expect((await request(app).get('/api/documents/test-pdf/x.pdf').set(bearer(u))).status).toBe(404);
   });
 
-  test('html and svg are rejected on generic upload, POD and receipt; a pdf gets a server-made name', async () => {
+  test('html and svg are rejected on verification upload, POD and receipt; a pdf gets a server-made name', async () => {
     const shipper = await createTestUser({ role: 'shipper' });
     const carrier = await createTestUser({ role: 'carrier' });
     const load = await createTestLoad(shipper._id, { status: 'accepted', acceptedBy: carrier._id });
@@ -42,15 +42,15 @@ describe('upload hardening', () => {
     const bad = [['evil.html', 'text/html'], ['evil.svg', 'image/svg+xml'], ['evil.html', 'image/png'], ['evil.svg', 'application/pdf']];
     for (const [filename, contentType] of bad) {
       const file = [Buffer.from('<script>1</script>'), { filename, contentType }];
-      expect((await request(app).post('/api/documents/upload').set(bearer(carrier)).attach('file', ...file)).status).toBe(400);
+      expect((await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'coi').attach('file', ...file)).status).toBe(400);
       expect((await request(app).post(`/api/documents/pod/${load._id}`).set(bearer(carrier)).attach('file', ...file)).status).toBe(400);
       expect((await request(app).post(`/api/documents/upload-pod/${load._id}`).set(bearer(carrier)).attach('file', ...file)).status).toBe(400);
       expect((await request(app).post(`/api/expenses/${exp._id}/receipt`).set(bearer(carrier)).attach('receipt', ...file)).status).toBe(400);
     }
-    const ok = await request(app).post('/api/documents/upload').set(bearer(carrier)).attach('file', Buffer.from('%PDF-1.4'), { filename: 'a.pdf', contentType: 'application/pdf' });
+    const ok = await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'coi').attach('file', Buffer.from('%PDF-1.4'), { filename: 'a.pdf', contentType: 'application/pdf' });
     expect(ok.status).toBe(200);
-    expect(ok.body.filePath).toMatch(/^\/documents\/uploads\/doc-\d+-[a-f0-9]{16}\.pdf$/);
-    made.push(path.join(root, 'uploads', path.basename(ok.body.filePath)));
+    expect(ok.body.filename).toMatch(/^doc-\d+-[a-f0-9]{16}\.pdf$/);
+    made.push(path.join(root, 'uploads', ok.body.filename));
     const rc = await request(app).post(`/api/expenses/${exp._id}/receipt`).set(bearer(carrier)).attach('receipt', Buffer.from('x'), { filename: 'r.png', contentType: 'image/png' });
     expect(rc.status).toBe(200);
     expect(rc.body.receiptUrl).toMatch(/^\/documents\/receipts\/rcpt-\d+-[a-f0-9]{16}\.png$/);
