@@ -12,6 +12,7 @@ const Load    = require('../models/Load');
 const User    = require('../models/User');
 const { sendEmail } = require('../services/emailService');
 const { siteUrl } = require('../utils/siteUrl');
+const esc = require('../utils/escapeHtml');
 
 /**
  * Generate professional HTML invoice email body
@@ -19,7 +20,7 @@ const { siteUrl } = require('../utils/siteUrl');
 function buildInvoiceHTML(invoice, load, shipper, carrier) {
   const lineItemsHTML = (invoice.lineItems || []).map(item => `
     <tr>
-      <td style="padding:8px 12px;border-bottom:1px solid #eee;">${item.description || 'Freight charge'}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #eee;">${esc(item.description || 'Freight charge')}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center;">${item.quantity || 1}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right;">$${(item.unitAmount || 0).toFixed(2)}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right;">$${(item.total || 0).toFixed(2)}</td>
@@ -29,7 +30,7 @@ function buildInvoiceHTML(invoice, load, shipper, carrier) {
   // Fallback if no line items
   const fallbackRow = lineItemsHTML || `
     <tr>
-      <td style="padding:8px 12px;border-bottom:1px solid #eee;">Freight: ${load.origin} → ${load.destination}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #eee;">Freight: ${esc(load.origin)} → ${esc(load.destination)}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center;">1</td>
       <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right;">$${(invoice.subtotal || 0).toFixed(2)}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right;">$${(invoice.subtotal || 0).toFixed(2)}</td>
@@ -59,30 +60,30 @@ function buildInvoiceHTML(invoice, load, shipper, carrier) {
 
     <!-- Body -->
     <div style="padding:24px 32px;">
-      <p style="margin:0 0 16px;">Hi ${shipper.name || 'Customer'},</p>
+      <p style="margin:0 0 16px;">Hi ${esc(shipper.name || 'Customer')},</p>
       <p style="margin:0 0 24px;">Please find below the invoice details for your recent shipment.</p>
 
       <!-- Invoice Meta -->
       <table style="width:100%;margin-bottom:20px;font-size:14px;">
         <tr>
           <td style="padding:4px 0;"><strong>Invoice #:</strong></td>
-          <td>${invoice.invoiceNumber}</td>
+          <td>${esc(invoice.invoiceNumber)}</td>
           <td style="padding:4px 0;"><strong>Issue Date:</strong></td>
           <td>${issuedDate}</td>
         </tr>
         <tr>
           <td style="padding:4px 0;"><strong>Load:</strong></td>
-          <td>${load.title || 'N/A'}</td>
+          <td>${esc(load.title || 'N/A')}</td>
           <td style="padding:4px 0;"><strong>Due Date:</strong></td>
           <td>${dueDate}</td>
         </tr>
         <tr>
           <td style="padding:4px 0;"><strong>Route:</strong></td>
-          <td colspan="3">${load.origin} → ${load.destination}</td>
+          <td colspan="3">${esc(load.origin)} → ${esc(load.destination)}</td>
         </tr>
         <tr>
           <td style="padding:4px 0;"><strong>Carrier:</strong></td>
-          <td colspan="3">${carrier.companyName || carrier.name || 'N/A'}</td>
+          <td colspan="3">${esc(carrier.companyName || carrier.name || 'N/A')}</td>
         </tr>
       </table>
 
@@ -117,7 +118,7 @@ function buildInvoiceHTML(invoice, load, shipper, carrier) {
         </tr>
       </table>
 
-      <p style="margin:0 0 8px;font-size:13px;color:#666;">Payment Terms: ${load.paymentTerms || 'Net 30 days'}</p>
+      <p style="margin:0 0 8px;font-size:13px;color:#666;">Payment Terms: ${esc(load.paymentTerms || 'Net 30 days')}</p>
       <p style="margin:0 0 24px;font-size:13px;color:#666;">Please log in to your FreightConnect dashboard to view the full invoice and make a payment.</p>
 
       <a href="${siteUrl()}/dashboard/shipper/payments"
@@ -200,4 +201,4 @@ function start() {
   console.log('[InvoiceEmailer] Scheduled — runs every hour at :20');
 }
 
-module.exports = { start, runInvoiceEmailer };
+module.exports = { start, runInvoiceEmailer, buildInvoiceHTML };

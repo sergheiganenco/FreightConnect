@@ -44,6 +44,7 @@ export default function PODUploadScreen({ route, navigation }) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       quality: 0.8,
+      preferredAssetRepresentationMode: 'compatible', // iPhones hand over JPEG, not HEIC
       allowsEditing: true,
     });
 

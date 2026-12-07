@@ -85,4 +85,9 @@ function uploadSingle(dir, field, { prefix = 'up', maxBytes = 15 * 1024 * 1024 }
   return (req, res, next) => m(req, res, (err) => (err ? res.status(400).json({ error: err.message || 'Upload rejected' }) : next()));
 }
 
-module.exports = { evidenceUpload, uploadEvidence, uploadSingle };
+// Remove a file multer already stored when the handler then refuses the request (403/404/400).
+function discardUpload(req) {
+  if (req.file && req.file.path) fs.unlink(req.file.path, () => {});
+}
+
+module.exports = { evidenceUpload, uploadEvidence, uploadSingle, discardUpload };

@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const User = require('../models/User');
 const emailService = require('../services/emailService');
 const fmcsaService = require('../services/fmcsaService');
+const esc = require('../utils/escapeHtml');
 
 const EXPIRY_WARNING_DAYS = 30;
 
@@ -74,7 +75,7 @@ async function runInsuranceCheck() {
               to: carrier.email,
               subject: 'FreightConnect — Insurance Lapsed',
               html: `
-                <p>Hi ${carrier.name},</p>
+                <p>Hi ${esc(carrier.name)},</p>
                 <p>Your insurance on file has expired. Your account has been suspended and you cannot accept new loads until your insurance is updated and verified.</p>
                 <p>Please upload a current Certificate of Insurance in your profile to restore your account.</p>
               `,
@@ -102,7 +103,7 @@ async function runInsuranceCheck() {
               to: carrier.email,
               subject: `FreightConnect — Insurance Expiring in ${daysLeft} Days`,
               html: `
-                <p>Hi ${carrier.name},</p>
+                <p>Hi ${esc(carrier.name)},</p>
                 <p>Your insurance on file expires in <strong>${daysLeft} days</strong> on ${expiry.toLocaleDateString()}.</p>
                 <p>Please update your Certificate of Insurance in your profile before it lapses to avoid account suspension.</p>
               `,

@@ -16,6 +16,7 @@ const Load = require('../models/Load');
 const User = require('../models/User');
 const AlertPreference = require('../models/AlertPreference');
 const { siteUrl } = require('../utils/siteUrl');
+const esc = require('../utils/escapeHtml');
 const { carrierOpenVisibleConditions, blockedOwnerIds } = require('../services/loadVisibility');
 
 async function sendDigestEmail(to, subject, html) {
@@ -53,9 +54,9 @@ function buildDigestHtml(loads, carrierName) {
 
     return `
       <tr style="border-bottom: 1px solid #eee;">
-        <td style="padding: 12px 8px; font-size: 14px;">${load.origin} &rarr; ${load.destination}</td>
+        <td style="padding: 12px 8px; font-size: 14px;">${esc(load.origin)} &rarr; ${esc(load.destination)}</td>
         <td style="padding: 12px 8px; font-size: 14px; text-align: right;">$${Number(load.rate).toLocaleString()}</td>
-        <td style="padding: 12px 8px; font-size: 14px; text-align: center;">${load.equipmentType}</td>
+        <td style="padding: 12px 8px; font-size: 14px; text-align: center;">${esc(load.equipmentType)}</td>
         <td style="padding: 12px 8px; font-size: 14px; text-align: center;">${pickupDate}</td>
       </tr>`;
   }).join('');
@@ -72,7 +73,7 @@ function buildDigestHtml(loads, carrierName) {
           <h1 style="color: #fff; margin: 0; font-size: 22px;">FreightConnect Load Alert</h1>
         </div>
         <div style="padding: 24px;">
-          <p style="font-size: 16px; color: #333;">Hi ${carrierName},</p>
+          <p style="font-size: 16px; color: #333;">Hi ${esc(carrierName)},</p>
           <p style="font-size: 14px; color: #555; line-height: 1.6;">
             <strong>${loads.length} new load${loads.length !== 1 ? 's' : ''}</strong> matching your lane preferences
             ${loads.length !== 1 ? 'have' : 'has'} been posted in the last 4 hours.
@@ -242,4 +243,4 @@ function start() {
   console.log('[LoadAlertDigest] Scheduled — runs every 4 hours (2,6,10,14,18,22)');
 }
 
-module.exports = { start, runDigest };
+module.exports = { start, runDigest, buildDigestHtml };

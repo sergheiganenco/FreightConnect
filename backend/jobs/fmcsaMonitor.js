@@ -3,6 +3,7 @@ const User = require('../models/User');
 const fmcsaService = require('../services/fmcsaService');
 const emailService = require('../services/emailService');
 const { notifyUserSafe } = require('../utils/notifyUser');
+const esc = require('../utils/escapeHtml');
 
 /**
  * FMCSA authority re-verification monitor.
@@ -76,7 +77,7 @@ async function recordFailure(carrier, reason) {
       await emailService.sendEmail({
         to: carrier.email,
         subject: 'FreightConnect — Account Suspended (FMCSA record not confirmed)',
-        html: `<p>Hi ${carrier.name},</p><p>${body}</p>`,
+        html: `<p>Hi ${esc(carrier.name)},</p><p>${esc(body)}</p>`,
       });
     } catch (emailErr) {
       console.error('[FmcsaMonitor] Email error (non-fatal):', emailErr.message);
@@ -160,9 +161,9 @@ async function runFmcsaCheck() {
               to: carrier.email,
               subject: 'FreightConnect — Account Suspended (FMCSA Authority)',
               html: `
-                <p>Hi ${carrier.name},</p>
+                <p>Hi ${esc(carrier.name)},</p>
                 <p>Our routine FMCSA check found an issue with your operating authority:</p>
-                <p><strong>${result.issues.join('<br/>')}</strong></p>
+                <p><strong>${result.issues.map(esc).join('<br/>')}</strong></p>
                 <p>Your account has been suspended and you cannot accept new loads. Once the issue is resolved with FMCSA, re-run verification from your profile to restore your account.</p>
               `,
             });

@@ -5,8 +5,8 @@ const { body } = require("express-validator");
 const User = require("../../models/User");
 const auth = require("../../middlewares/authMiddleware");
 const validate = require("../../middlewares/validate");
-const multer = require('multer');
-const upload = multer({ dest: 'uploads/', limits: { fileSize: 15 * 1024 * 1024 } });
+const { uploadSingle, discardUpload } = require('../../middlewares/evidenceUpload');
+const upload = { single: (field) => uploadSingle('uploads/', field, { prefix: 'doc', maxBytes: 15 * 1024 * 1024 }) };
 const Company = require('../../models/Company');
 const companyNormalize = require('../../utils/companyNormalize');
 const { setFileCookie } = require('../../middlewares/fileAccess');
@@ -121,7 +121,7 @@ router.post('/me/upload-doc', auth, upload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "No file uploaded" });
     // Save file info to user.documents
     const user = await User.findById(req.user.userId);
-    if (!user) return res.status(404).json({ error: "User not found" });
+    if (!user) { discardUpload(req); return res.status(404).json({ error: "User not found" }); }
 
     if (!user.documents) user.documents = {};
     user.documents[docType] = {

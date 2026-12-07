@@ -221,3 +221,20 @@ describe('signature images stay out of responses', () => {
     expect((await Load.findById(load._id)).pickupSignature.dataUrl).toBe(PNG); // still stored for the documents
   });
 });
+
+describe('invoice HTML escapes load text', () => {
+  test('a hostile origin cannot inject markup into the invoice page', () => {
+    const { buildInvoiceHtml } = require('../../routes/documentRoutes').helpers;
+    const html = buildInvoiceHtml({ origin: '<iframe src="http://169.254.169.254/">', destination: '<script>x()</script>', shipper: '<b>S</b>', carrier: 'C', rate: 5 });
+    expect(html).not.toMatch(/<iframe|<script|<b>S/);
+    expect(html).toContain('&lt;iframe src=&quot;http://169.254.169.254/&quot;&gt;');
+  });
+
+  test('the emailed invoice and the load-alert digest escape load text too', () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const inv = require('../../jobs/invoiceEmailer').buildInvoiceHTML({ invoiceNumber: 'I1', lineItems: [] }, { origin: evil, destination: 'B', title: evil }, { name: evil }, { name: 'C' });
+    const dig = require('../../jobs/loadAlertDigest').buildDigestHtml([{ origin: evil, destination: 'B', rate: 1, equipmentType: 'Dry Van' }], evil);
+    expect(inv).not.toContain('<img src=x');
+    expect(dig).not.toContain('<img src=x');
+  });
+});

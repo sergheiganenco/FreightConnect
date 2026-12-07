@@ -19,6 +19,8 @@ app.use(express.json());
 app.use('/api/loads', require('../../routes/loadRoutes')(io));
 app.use('/api/documents', require('../../routes/documentRoutes'));
 app.use('/api/expenses', require('../../routes/expenseRoutes'));
+app.use('/documents/evidence', requireFileAccess, express.static(path.join(root, 'evidence')));
+app.use('/api/verification', require('../../routes/verificationRoutes'));
 app.use('/documents/uploads', requireFileAccess, express.static(path.join(root, 'uploads')));
 app.get('/cookie/:id/:role', (req, res) => { setFileCookie(res, { userId: req.params.id, role: req.params.role }); res.end(); });
 const bearer = (u) => ({ Authorization: `Bearer ${generateToken(u)}` });
@@ -59,14 +61,34 @@ describe('upload hardening', () => {
     const shipper = await createTestUser({ role: 'shipper' });
     const carrier = await createTestUser({ role: 'carrier' });
     const load = await createTestLoad(shipper._id, { status: 'in-transit', acceptedBy: carrier._id });
-    const victim = `${Date.now()}-private.pdf`;
-    fs.mkdirSync(path.join(root, 'uploads'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'uploads', victim), 'secret');
-    made.push(path.join(root, 'uploads', victim));
-    const res = await request(app).put(`/api/loads/${load._id}/dispute`).set(bearer(shipper)).send({ reason: 'x', evidenceUrls: [`/documents/uploads/${victim}`] });
+    // Ownership via Exception is only consulted for evidence/ files, so the victim file lives there.
+    const victim = `ev-${Date.now()}-aaaaaaaaaaaaaaaa.pdf`;
+    fs.mkdirSync(path.join(root, 'evidence'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'evidence', victim), 'secret');
+    made.push(path.join(root, 'evidence', victim));
+    const res = await request(app).put(`/api/loads/${load._id}/dispute`).set(bearer(shipper)).send({ reason: 'x', evidenceUrls: [`/documents/evidence/${victim}`] });
     expect(res.status).toBe(200);
     expect((await Exception.findOne({ loadId: load._id })).evidenceUrls).toEqual([]);
     const cookie = (await request(app).get(`/cookie/${shipper._id}/shipper`)).headers['set-cookie'][0].split(';')[0];
-    expect((await request(app).get(`/documents/uploads/${victim}`).set('Cookie', cookie)).status).toBe(404);
+    expect((await request(app).get(`/documents/evidence/${victim}`).set('Cookie', cookie)).status).toBe(404);
+  });
+
+  test('verification documents: html is refused, a pdf gets a server-made name, a refused upload leaves no file', async () => {
+    const carrier = await createTestUser({ role: 'carrier' });
+    const shipper = await createTestUser({ role: 'shipper' });
+    const dir = path.join(root, 'uploads');
+    const pdf = [Buffer.from('%PDF-1.4'), { filename: 'My W9.pdf', contentType: 'application/pdf' }];
+    expect((await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'w9')
+      .attach('file', Buffer.from('<script>1</script>'), { filename: 'a.html', contentType: 'text/html' })).status).toBe(400);
+    const ok = await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'w9').attach('file', ...pdf);
+    expect(ok.status).toBe(200);
+    expect(ok.body.filename).toMatch(/^doc-\d+-[a-f0-9]{16}\.pdf$/);
+    made.push(path.join(dir, ok.body.filename));
+    // refused after multer stored it (wrong role, bad docType): the file is removed again
+    const before = fs.readdirSync(dir).length;
+    expect((await request(app).post('/api/verification/carrier/documents').set(bearer(shipper)).field('docType', 'w9').attach('file', ...pdf)).status).toBe(403);
+    expect((await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'nope').attach('file', ...pdf)).status).toBe(400);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fs.readdirSync(dir).length).toBe(before);
   });
 });

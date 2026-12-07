@@ -1,32 +1,18 @@
 const express = require('express');
 const router = express.Router();
-const multer = require('multer');
 const path = require('path');
 const { body } = require('express-validator');
 const auth = require('../middlewares/authMiddleware');
+const { uploadSingle, discardUpload } = require('../middlewares/evidenceUpload');
 const validate = require('../middlewares/validate');
 const User = require('../models/User');
 const fmcsaService = require('../services/fmcsaService');
 const trustScoreService = require('../services/trustScoreService');
 
-// Multer for verification document uploads
-const docStorage = multer.diskStorage({
-  destination: path.join(__dirname, '../public/documents/uploads'),
-  filename: (req, file, cb) => {
-    const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    cb(null, `${Date.now()}_${safe}`);
-  },
-});
-const docUpload = multer({
-  storage: docStorage,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
-  fileFilter: (req, file, cb) => {
-    const allowed = ['.pdf', '.jpg', '.jpeg', '.png'];
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (allowed.includes(ext)) cb(null, true);
-    else cb(new Error('Only PDF and image files are allowed'));
-  },
-});
+// Verification document uploads: allowlisted type, server-made name, 10 MB cap (same destination as before).
+const docUpload = {
+  single: (field) => uploadSingle(path.join(__dirname, '../public/documents/uploads'), field, { prefix: 'doc', maxBytes: 10 * 1024 * 1024 }),
+};
 
 // ----------------------------------------
 // POST /api/verification/carrier/start
@@ -130,6 +116,7 @@ router.get('/carrier/status', auth, async (req, res) => {
 router.post('/carrier/documents', auth, docUpload.single('file'), async (req, res) => {
   try {
     if (req.user.role !== 'carrier') {
+      discardUpload(req);
       return res.status(403).json({ error: 'Only carriers can upload verification documents' });
     }
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
@@ -137,11 +124,12 @@ router.post('/carrier/documents', auth, docUpload.single('file'), async (req, re
     const { docType, expiresAt } = req.body;
     const allowedTypes = ['w9', 'coi', 'authority_letter', 'equipment_list', 'business_license'];
     if (!allowedTypes.includes(docType)) {
+      discardUpload(req);
       return res.status(400).json({ error: 'Invalid document type' });
     }
 
     const user = await User.findById(req.user.userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user) { discardUpload(req); return res.status(404).json({ error: 'User not found' }); }
 
     if (!user.verification) user.verification = { status: 'unverified', documentsOnFile: [] };
     if (!user.verification.documentsOnFile) user.verification.documentsOnFile = [];
@@ -325,17 +313,18 @@ router.post('/shipper/payment-method', auth, async (req, res) => {
 // POST /api/verification/shipper/documents — Step 4: upload business documents
 router.post('/shipper/documents', auth, docUpload.single('file'), async (req, res) => {
   try {
-    if (req.user.role !== 'shipper') return res.status(403).json({ error: 'Only shippers' });
+    if (req.user.role !== 'shipper') { discardUpload(req); return res.status(403).json({ error: 'Only shippers' }); }
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
     const { docType } = req.body;
     const allowed = ['business_license', 'tax_certificate', 'insurance_coi', 'bank_letter'];
     if (!allowed.includes(docType)) {
+      discardUpload(req);
       return res.status(400).json({ error: `Invalid document type. Allowed: ${allowed.join(', ')}` });
     }
 
     const user = await User.findById(req.user.userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user) { discardUpload(req); return res.status(404).json({ error: 'User not found' }); }
 
     if (!user.shipperVerification) user.shipperVerification = {};
     if (!user.shipperVerification.documentsOnFile) user.shipperVerification.documentsOnFile = [];
