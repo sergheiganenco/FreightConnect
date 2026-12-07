@@ -165,17 +165,18 @@ export default function OnboardingWizard({ role, onComplete }) {
   const handleFileUpload = async (type, file) => {
     if (!file) return;
     const formData = new FormData();
-    formData.append('document', file);
-    formData.append('type', type);
+    formData.append('file', file);
+    formData.append('docType', type === 'insurance' ? 'coi' : 'authority_letter');
+    setError('');
     try {
-      await api.post('/documents/upload', formData, {
+      await api.post('/verification/carrier/documents', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       setDocuments(prev => ({ ...prev, [type]: file.name }));
       setSuccess(`${type} uploaded successfully`);
       setTimeout(() => setSuccess(''), 2000);
     } catch (err) {
-      setError(`Failed to upload ${type}`);
+      setError(err.response?.data?.error || `Failed to upload ${type}`);
     }
   };
 
@@ -345,7 +346,7 @@ export default function OnboardingWizard({ role, onComplete }) {
             <Button variant="outlined" component="label"
               sx={{ color: brand.primary, borderColor: brand.primary }}>
               Choose File
-              <input type="file" hidden accept=".pdf,.jpg,.png"
+              <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
                 onChange={e => handleFileUpload('insurance', e.target.files[0])} />
             </Button>
           </Box>
@@ -364,7 +365,7 @@ export default function OnboardingWizard({ role, onComplete }) {
             <Button variant="outlined" component="label"
               sx={{ color: brand.primary, borderColor: brand.primary }}>
               Choose File
-              <input type="file" hidden accept=".pdf,.jpg,.png"
+              <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
                 onChange={e => handleFileUpload('authority', e.target.files[0])} />
             </Button>
           </Box>
