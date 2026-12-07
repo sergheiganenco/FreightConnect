@@ -9,6 +9,7 @@ import {
 import { MapContainer, TileLayer, Marker, Polyline, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { OSM_TILE_URL, OSM_ATTRIBUTION } from '../utils/leafletSetup';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import GavelIcon from '@mui/icons-material/Gavel';
 import LockIcon from '@mui/icons-material/Lock';
@@ -520,7 +521,7 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
           <>
           <MapContainer key={route.length ? 'road' : 'straight'} bounds={route.length ? route : straight} boundsOptions={{ padding: [40, 40] }}
                         style={{ height: 360, width: '100%', marginBottom: route.length ? 16 : 4, borderRadius: 8, position: 'relative', zIndex: 0 }}>
-            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
             <Marker position={route.length ? route[0] : straight[0]} />
             <Marker position={route.length ? route[route.length - 1] : straight[1]} />
             {route.length

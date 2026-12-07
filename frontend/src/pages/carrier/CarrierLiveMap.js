@@ -7,6 +7,7 @@ import { getSocket } from '../../services/socket';
 import CarrierLocationTracker from '../../components/CarrierLocationTracker';
 import DriverToolsBar from '../../components/DriverToolsBar';
 import { semantic } from '../../theme/tokens';
+import { OSM_TILE_URL, OSM_ATTRIBUTION } from '../../utils/leafletSetup';
 
 // How many seconds before a location is considered stale
 const STALE_THRESHOLD_S = 120;
@@ -188,10 +189,7 @@ export default function CarrierLiveMap() {
       ) : (
         <Paper sx={{ height: 560, borderRadius: 3, overflow: 'hidden', boxShadow: 4 }}>
           <MapContainer center={center} zoom={5} style={{ height: '100%', width: '100%' }}>
-            <TileLayer
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution="&copy; OpenStreetMap contributors"
-            />
+            <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
             {/* Live traffic-flow overlay (color-coded congestion). Renders only
                 when enabled AND a TomTom key is configured. */}
             {showTraffic && TOMTOM_TRAFFIC_KEY && (

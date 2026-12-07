@@ -18,14 +18,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import api from "../services/api";
 import { getSocket } from "../services/socket";
+import { OSM_TILE_URL, OSM_ATTRIBUTION } from "../utils/leafletSetup";
 
-// Remove Leaflet icon warnings in dev:
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: require("leaflet/dist/images/marker-icon-2x.png"),
-  iconUrl: require("leaflet/dist/images/marker-icon.png"),
-  shadowUrl: require("leaflet/dist/images/marker-shadow.png"),
-});
 
 const statusColors = {
   Available: "success",
@@ -91,10 +85,7 @@ export default function FleetMap() {
             style={{ height: "65vh", width: "100%" }}
             scrollWheelZoom={true}
           >
-            <TileLayer
-              attribution='&copy; OpenStreetMap contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
+            <TileLayer attribution={OSM_ATTRIBUTION} url={OSM_TILE_URL} />
             {trucksWithLocation.map((truck) => (
               <Marker
                 key={truck.truckId}
