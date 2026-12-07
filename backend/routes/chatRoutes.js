@@ -4,6 +4,8 @@ const mongoose = require('mongoose');
 const auth = require('../middlewares/authMiddleware');
 const Channel = require('../models/Channel');
 const Message = require('../models/Message');
+const { body } = require('express-validator');
+const validate = require('../middlewares/validate');
 const { getIO } = require('../utils/socket');
 
 // Helper — verify caller is a participant
@@ -148,7 +150,13 @@ router.get('/channels/:channelId/messages', auth, async (req, res) => {
 // POST /api/chat/channels/:channelId/messages
 // Send a message
 // ----------------------------------------
-router.post('/channels/:channelId/messages', auth, async (req, res) => {
+// Attachments must point at our own served uploads (/documents/...), never an arbitrary or script URL.
+const attachmentRules = [
+  body('attachments').optional().isArray({ max: 10 }).withMessage('Up to 10 attachments per message'),
+  body('attachments.*.url').matches(/^\/documents\/[A-Za-z0-9._/-]+$/).not().contains('..').withMessage('Attachment url must be an uploaded file path'),
+  body('attachments.*.filename').optional().isString().isLength({ max: 200 }),
+];
+router.post('/channels/:channelId/messages', auth, attachmentRules, validate, async (req, res) => {
   try {
     const channel = await Channel.findOne({ channelId: req.params.channelId });
     if (!channel) return res.status(404).json({ error: 'Channel not found' });

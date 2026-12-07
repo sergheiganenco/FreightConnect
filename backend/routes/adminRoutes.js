@@ -9,6 +9,9 @@ const Exception = require("../models/Exception");
 const Company = require('../models/Company');
 const AuditLog = require('../models/AuditLog');
 const companyNormalize = require('../utils/companyNormalize');
+const { param } = require('express-validator');
+const validate = require('../middlewares/validate');
+const { auditLog } = require('../middlewares/auditLogger');
 
 const ADMIN_ONLY = (req, res, next) => {
   if (req.user.role !== "admin") return res.status(403).json({ error: "Forbidden" });
@@ -287,6 +290,19 @@ router.get('/loads', auth, ADMIN_ONLY, async (req, res) => {
   ]);
 
   res.json({ loads, total, page, totalPages: Math.ceil(total / limit) });
+});
+
+// ── GET /api/admin/loads/:id/record ── read-only: documents, dated history and chat thread of one load
+router.get('/loads/:id/record', auth, ADMIN_ONLY, param('id').isMongoId(), validate, auditLog('load', 'READ'), async (req, res) => {
+  try {
+    const data = await require('../services/adminLoadRecord').buildAdminLoadRecord(req.params.id);
+    if (!data) return res.status(404).json({ error: 'Load not found' });
+    console.log(`[admin/load-record] admin ${req.user.userId} read messages of load ${req.params.id}`);
+    res.json({ data });
+  } catch (err) {
+    console.error('[admin/load-record] failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
 });
 
 // ── GET /api/admin/profile ────────────────────────────────────────────────────

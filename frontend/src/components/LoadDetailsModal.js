@@ -35,6 +35,7 @@ import ExceptionsSection from './loadDetails/ExceptionsSection';
 import DisputeSection from './loadDetails/DisputeSection';
 import StopsSection from './loadDetails/StopsSection';
 import BidsSection from './loadDetails/BidsSection';
+import AdminRecordSection from './loadDetails/AdminRecordSection';
 import {
   brand, semantic,
   surface, text as T, shadow, tint, gradient,
@@ -624,6 +625,8 @@ export default function LoadDetailsModal({ load, userRole, onClose, onLoadAccept
         <ExceptionsSection load={loadState} onOk={setOk} userRole={userRole} />
 
         <DisputeSection load={loadState} setLoad={setLoadState} onOk={setOk} userRole={userRole} />
+
+        {userRole === 'admin' && <AdminRecordSection loadId={loadState._id} />}
 
         {/* ── Reefer Temperature Monitor ── */}
         {loadState.reefer?.enabled && ['accepted', 'in-transit', 'delivered'].includes(loadState.status) && (
