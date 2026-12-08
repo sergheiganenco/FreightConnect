@@ -35,7 +35,7 @@ export default function CarrierVerification({ onComplete }) {
   const manual = manualReview || !!existing?.fmcsaOff;
 
   useEffect(() => {
-    api.get('/verification/carrier/status').then(({ data }) => { setExisting(data || null); setMcNumber(data?.mcNumber || ''); setDotNumber(data?.dotNumber || ''); if (data?.manualReview) { setManualReview(true); setLookupStatus('success'); setLookupMsg(MANUAL_REVIEW_MSG); } }).catch(() => setExisting(null));
+    api.get('/verification/carrier/status').then(({ data }) => { setExisting(data || null); setUploads((prev) => ({ ...Object.fromEntries((data?.documentsOnFile || []).map((d) => [d.docType, 'done'])), ...prev })); setMcNumber(data?.mcNumber || ''); setDotNumber(data?.dotNumber || ''); if (data?.manualReview) { setManualReview(true); setLookupStatus('success'); setLookupMsg(MANUAL_REVIEW_MSG); } }).catch(() => setExisting(null));
   }, []);
 
   // Poll the async FMCSA + insurance verification result for a few seconds.
