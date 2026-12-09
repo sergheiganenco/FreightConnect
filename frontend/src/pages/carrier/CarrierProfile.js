@@ -32,8 +32,8 @@ const REGIONS = [
 
 // Define required docs by role
 const CARRIER_DOCS = [
-  { key: "insurance", label: "Proof of Insurance" },
-  { key: "authority", label: "Operating Authority (MC Certificate)" }
+  { key: "coi", label: "Proof of Insurance" },
+  { key: "authority_letter", label: "Operating Authority (MC Certificate)" }
   // Add more as needed
 ];
 const SHIPPER_DOCS = [
@@ -218,20 +218,14 @@ export default function Profile() {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("docType", key);
-      const res = await api.post("/users/me/upload-doc", fd, {
+      await api.post("/verification/carrier/documents", fd, {
         headers: { "Content-Type": "multipart/form-data" }
       });
-      // update user's documents
-      setUser(u => ({
-        ...u,
-        documents: {
-          ...u.documents,
-          [key]: res.data
-        }
-      }));
-      setSnackbar({ open: true, message: `${key.replace("_", " ")} uploaded!`, severity: "success" });
-    } catch {
-      setSnackbar({ open: true, message: `Upload failed.`, severity: "error" });
+      const { data } = await api.get("/users/me"); // documents on file now come from the verification record
+      setUser(data);
+      setSnackbar({ open: true, message: "Document uploaded!", severity: "success" });
+    } catch (err) {
+      setSnackbar({ open: true, message: err.response?.data?.error || "Upload failed.", severity: "error" });
     }
     setUploadBusy(prev => ({ ...prev, [key]: false }));
   };
@@ -698,7 +692,7 @@ export default function Profile() {
         </Typography>
         <Stack spacing={2}>
           {docFields.map(doc => {
-            const docInfo = user.documents?.[doc.key] || {};
+            const docInfo = { uploaded: !!user.verification?.documentsOnFile?.some(d => d.docType === doc.key) };
             return (
               <Box
                 key={doc.key}
@@ -718,22 +712,6 @@ export default function Profile() {
                     color: "#0f172a", fontWeight: 700, px: 2, fontSize: "1.03em"
                   }}
                 />
-                {docInfo.uploaded && docInfo.url && (
-                  <Button
-                    href={docInfo.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="contained"
-                    size="small"
-                    sx={{
-                      ml: 1, bgcolor: "#6366f1", color: "#fff", fontWeight: 700,
-                      borderRadius: 8, px: 2,
-                      "&:hover": { bgcolor: "#4338ca" }
-                    }}
-                  >
-                    View
-                  </Button>
-                )}
                 <Button
                   component="label"
                   variant="outlined"
@@ -749,7 +727,7 @@ export default function Profile() {
                   {uploadBusy[doc.key] ? <CircularProgress size={18} /> : (docInfo.uploaded ? "Replace" : "Upload")}
                   <input
                     type="file"
-                    accept="application/pdf,image/*"
+                    accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
                     hidden
                     onChange={e => {
                       if (e.target.files && e.target.files[0]) {

@@ -222,14 +222,7 @@ describe('signature images stay out of responses', () => {
   });
 });
 
-describe('invoice HTML escapes load text', () => {
-  test('a hostile origin cannot inject markup into the invoice page', () => {
-    const { buildInvoiceHtml } = require('../../routes/documentRoutes').helpers;
-    const html = buildInvoiceHtml({ origin: '<iframe src="http://169.254.169.254/">', destination: '<script>x()</script>', shipper: '<b>S</b>', carrier: 'C', rate: 5 });
-    expect(html).not.toMatch(/<iframe|<script|<b>S/);
-    expect(html).toContain('&lt;iframe src=&quot;http://169.254.169.254/&quot;&gt;');
-  });
-
+describe('emailed invoice and digest escape load text', () => {
   test('the emailed invoice and the load-alert digest escape load text too', () => {
     const evil = '<img src=x onerror=alert(1)>';
     const inv = require('../../jobs/invoiceEmailer').buildInvoiceHTML({ invoiceNumber: 'I1', lineItems: [] }, { origin: evil, destination: 'B', title: evil }, { name: evil }, { name: 'C' });

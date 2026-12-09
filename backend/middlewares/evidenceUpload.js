@@ -22,6 +22,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
+const { uploadLimiter } = require('./rateLimiter');
 
 // ── Dispute-evidence uploads (POD / damage photos / PDFs) ────────────────────
 const EVIDENCE_DIR = path.join(__dirname, '..', 'public', 'documents', 'evidence');
@@ -63,31 +64,34 @@ const evidenceUpload = multer({
   },
 });
 
-// Wrap multer so a rejected file (bad type / too large) returns a clean 400.
-function uploadEvidence(req, res, next) {
-  evidenceUpload.array('files', 5)(req, res, (err) => {
-    if (err) return res.status(400).json({ error: err.message || 'Upload rejected' });
-    next();
-  });
+// Remove the file(s) multer already stored. Safe to call twice and after a rename (unlink just fails quietly).
+function discardUpload(req) {
+  [req.file, ...(req.files || [])].forEach((f) => { if (f && f.path) fs.unlink(f.path, () => {}); });
 }
+
+// Every upload route goes through this: rate-limited, and whenever the request ends with an error
+// status the stored file(s) are deleted, so a refused or failed upload never fills the disk.
+function guarded(multerFn) {
+  return [uploadLimiter, (req, res, next) => multerFn(req, res, (err) => {
+    res.on('finish', () => { if (res.statusCode >= 400) discardUpload(req); });
+    return err ? res.status(400).json({ error: err.message || 'Upload rejected' }) : next();
+  })];
+}
+
+// Up to 5 evidence files under `files`; a rejected file (bad type / too large) returns a clean 400.
+const uploadEvidence = guarded(evidenceUpload.array('files', 5));
 
 // Single-file upload into `dir` with the same allowlist: random server-made name, extension from the mimetype map
 // (never the client's), bad type / too large -> clean 400.
 function uploadSingle(dir, field, { prefix = 'up', maxBytes = 15 * 1024 * 1024 } = {}) {
-  const m = multer({
+  return guarded(multer({
     storage: multer.diskStorage({
       destination: dir,
       filename: (req, file, cb) => cb(null, `${prefix}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ALLOWED_EVIDENCE[file.mimetype] || '.bin'}`),
     }),
     limits: { fileSize: maxBytes },
     fileFilter: (req, file, cb) => { const ok = evidenceAllowed(file); cb(ok ? null : new Error('Only JPG, PNG, GIF, WEBP, or PDF files are allowed'), ok); },
-  }).single(field);
-  return (req, res, next) => m(req, res, (err) => (err ? res.status(400).json({ error: err.message || 'Upload rejected' }) : next()));
-}
-
-// Remove a file multer already stored when the handler then refuses the request (403/404/400).
-function discardUpload(req) {
-  if (req.file && req.file.path) fs.unlink(req.file.path, () => {});
+  }).single(field));
 }
 
 module.exports = { evidenceUpload, uploadEvidence, uploadSingle, discardUpload };

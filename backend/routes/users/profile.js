@@ -5,8 +5,6 @@ const { body } = require("express-validator");
 const User = require("../../models/User");
 const auth = require("../../middlewares/authMiddleware");
 const validate = require("../../middlewares/validate");
-const { uploadSingle, discardUpload } = require('../../middlewares/evidenceUpload');
-const upload = { single: (field) => uploadSingle('uploads/', field, { prefix: 'doc', maxBytes: 15 * 1024 * 1024 }) };
 const Company = require('../../models/Company');
 const companyNormalize = require('../../utils/companyNormalize');
 const { setFileCookie } = require('../../middlewares/fileAccess');
@@ -112,28 +110,6 @@ router.put('/me', auth, profileValidation, validate, async (req, res) => {
     if (err.code === 11000) return res.status(409).json({ error: 'A user already exists with this email' });
     console.error("PUT /me error:", err);
     res.status(500).json({ error: "Failed to update profile" });
-  }
-});
-
-router.post('/me/upload-doc', auth, upload.single('file'), async (req, res) => {
-  try {
-    const docType = req.body.docType; // "insurance", "authority", "business_license", etc.
-    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
-    // Save file info to user.documents
-    const user = await User.findById(req.user.userId);
-    if (!user) { discardUpload(req); return res.status(404).json({ error: "User not found" }); }
-
-    if (!user.documents) user.documents = {};
-    user.documents[docType] = {
-      url: `/uploads/${req.file.filename}`, // Or your cloud storage url
-      uploaded: true,
-      name: req.file.originalname
-    };
-    await user.save();
-    res.json(user.documents[docType]);
-  } catch (err) {
-    console.error("Upload doc error:", err);
-    res.status(500).json({ error: "Failed to upload document" });
   }
 });
 

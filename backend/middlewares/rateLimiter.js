@@ -1,4 +1,5 @@
 const rateLimit = require('express-rate-limit');
+const { ipKeyGenerator } = rateLimit;
 
 // ── Optional shared Redis store for multi-instance rate limiting ──────────────
 // When REDIS_URL is set and the optional packages are available, both limiters
@@ -57,4 +58,15 @@ const apiLimiter = makeLimiter({
   legacyHeaders: false,
 }, 'rl:api:');
 
-module.exports = { authLimiter, apiLimiter, makeLimiter };
+// Disk-writing uploads: per signed-in user (else per IP). Not enforced under jest.
+const uploadLimiter = makeLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.UPLOAD_RATE_LIMIT_MAX) || 30,
+  keyGenerator: (req) => (req.user?.userId ? String(req.user.userId) : ipKeyGenerator(req.ip)),
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Too many uploads, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+}, 'rl:upload:');
+
+module.exports = { authLimiter, apiLimiter, uploadLimiter, makeLimiter };

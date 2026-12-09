@@ -20,6 +20,7 @@ app.use('/api/loads', require('../../routes/loadRoutes')(io));
 app.use('/api/documents', require('../../routes/documentRoutes'));
 app.use('/api/expenses', require('../../routes/expenseRoutes'));
 app.use('/documents/evidence', requireFileAccess, express.static(path.join(root, 'evidence')));
+app.use('/api/claims', require('../../routes/claimRoutes'));
 app.use('/api/verification', require('../../routes/verificationRoutes'));
 app.use('/documents/uploads', requireFileAccess, express.static(path.join(root, 'uploads')));
 app.get('/cookie/:id/:role', (req, res) => { setFileCookie(res, { userId: req.params.id, role: req.params.role }); res.end(); });
@@ -90,5 +91,34 @@ describe('upload hardening', () => {
     expect((await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'nope').attach('file', ...pdf)).status).toBe(400);
     await new Promise((r) => setTimeout(r, 100));
     expect(fs.readdirSync(dir).length).toBe(before);
+  });
+
+  test('a refused upload leaves no file: bad load id, junk expiresAt, unknown claim; invoice routes are gone', async () => {
+    const carrier = await createTestUser({ role: 'carrier' });
+    const dir = path.join(root, 'uploads');
+    const evDir = path.join(root, 'evidence');
+    const pdf = [Buffer.from('%PDF-1.4'), { filename: 'a.pdf', contentType: 'application/pdf' }];
+    const count = () => fs.readdirSync(dir).length + fs.readdirSync(evDir).length;
+    const before = count();
+    expect((await request(app).post('/api/documents/pod/zzz').set(bearer(carrier)).attach('file', ...pdf)).status).toBe(400);
+    expect((await request(app).post('/api/documents/upload-pod/zzz').set(bearer(carrier)).attach('file', ...pdf)).status).toBe(400);
+    expect((await request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'w9').field('expiresAt', 'junk').attach('file', ...pdf)).status).toBe(400);
+    const claim = await request(app).post('/api/claims/000000000000000000000000/evidence').set(bearer(carrier)).attach('files', ...pdf).attach('files', ...pdf);
+    expect(claim.status).toBe(404);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(count()).toBe(before);
+    const gone = [await request(app).get('/api/documents/generate-invoice/x').set(bearer(carrier)), await request(app).post('/api/documents/generate-invoice').set(bearer(carrier)).send({})];
+    expect(gone.map((r) => r.status)).toEqual([404, 404]);
+  });
+
+  test('replacing a verification document deletes the old file', async () => {
+    const carrier = await createTestUser({ role: 'carrier' });
+    const up = () => request(app).post('/api/verification/carrier/documents').set(bearer(carrier)).field('docType', 'w9').attach('file', Buffer.from('%PDF-1.4'), { filename: 'w.pdf', contentType: 'application/pdf' });
+    const first = (await up()).body.filename;
+    const second = (await up()).body.filename;
+    made.push(path.join(root, 'uploads', second));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fs.existsSync(path.join(root, 'uploads', first))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'uploads', second))).toBe(true);
   });
 });

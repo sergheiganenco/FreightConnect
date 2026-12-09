@@ -1,18 +1,26 @@
 const express = require('express');
 const router = express.Router();
 const path = require('path');
+const fs = require('fs');
 const { body } = require('express-validator');
 const auth = require('../middlewares/authMiddleware');
-const { uploadSingle, discardUpload } = require('../middlewares/evidenceUpload');
+const { uploadSingle } = require('../middlewares/evidenceUpload');
 const validate = require('../middlewares/validate');
 const User = require('../models/User');
 const fmcsaService = require('../services/fmcsaService');
 const trustScoreService = require('../services/trustScoreService');
 
 // Verification document uploads: allowlisted type, server-made name, 10 MB cap (same destination as before).
+const DOC_DIR = path.join(__dirname, '../public/documents/uploads');
 const docUpload = {
-  single: (field) => uploadSingle(path.join(__dirname, '../public/documents/uploads'), field, { prefix: 'doc', maxBytes: 10 * 1024 * 1024 }),
+  single: (field) => uploadSingle(DOC_DIR, field, { prefix: 'doc', maxBytes: 10 * 1024 * 1024 }),
 };
+const expiresAtOk = [body('expiresAt').optional({ values: 'falsy' }).isISO8601().withMessage('expiresAt must be a date (YYYY-MM-DD)')];
+
+// Delete a replaced document from disk. Only server-made names (doc-<ts>-<hex>.<ext>) qualify, so no path can escape DOC_DIR.
+function removeOldDoc(filename) {
+  if (/^doc-\d+-[a-f0-9]{16}\.\w+$/.test(filename || '')) fs.unlink(path.join(DOC_DIR, filename), () => {});
+}
 
 // ----------------------------------------
 // POST /api/verification/carrier/start
@@ -113,10 +121,9 @@ router.get('/carrier/status', auth, async (req, res) => {
 // POST /api/verification/carrier/documents
 // Upload a verification document (W-9, COI, etc.)
 // ----------------------------------------
-router.post('/carrier/documents', auth, docUpload.single('file'), async (req, res) => {
+router.post('/carrier/documents', auth, docUpload.single('file'), expiresAtOk, validate, async (req, res) => {
   try {
     if (req.user.role !== 'carrier') {
-      discardUpload(req);
       return res.status(403).json({ error: 'Only carriers can upload verification documents' });
     }
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
@@ -124,17 +131,17 @@ router.post('/carrier/documents', auth, docUpload.single('file'), async (req, re
     const { docType, expiresAt } = req.body;
     const allowedTypes = ['w9', 'coi', 'authority_letter', 'equipment_list', 'business_license'];
     if (!allowedTypes.includes(docType)) {
-      discardUpload(req);
       return res.status(400).json({ error: 'Invalid document type' });
     }
 
     const user = await User.findById(req.user.userId);
-    if (!user) { discardUpload(req); return res.status(404).json({ error: 'User not found' }); }
+    if (!user) return res.status(404).json({ error: 'User not found' });
 
     if (!user.verification) user.verification = { status: 'unverified', documentsOnFile: [] };
     if (!user.verification.documentsOnFile) user.verification.documentsOnFile = [];
 
     // Remove existing doc of same type
+    const oldFile = user.verification.documentsOnFile.find((d) => d.docType === docType)?.filename;
     user.verification.documentsOnFile = user.verification.documentsOnFile.filter(
       (d) => d.docType !== docType
     );
@@ -148,6 +155,7 @@ router.post('/carrier/documents', auth, docUpload.single('file'), async (req, re
     });
 
     await user.save();
+    removeOldDoc(oldFile);
     res.json({ message: 'Document uploaded successfully', docType, filename: req.file.filename });
   } catch (err) {
     console.error('Document upload error:', err);
@@ -313,23 +321,23 @@ router.post('/shipper/payment-method', auth, async (req, res) => {
 // POST /api/verification/shipper/documents — Step 4: upload business documents
 router.post('/shipper/documents', auth, docUpload.single('file'), async (req, res) => {
   try {
-    if (req.user.role !== 'shipper') { discardUpload(req); return res.status(403).json({ error: 'Only shippers' }); }
+    if (req.user.role !== 'shipper') return res.status(403).json({ error: 'Only shippers' });
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
     const { docType } = req.body;
     const allowed = ['business_license', 'tax_certificate', 'insurance_coi', 'bank_letter'];
     if (!allowed.includes(docType)) {
-      discardUpload(req);
       return res.status(400).json({ error: `Invalid document type. Allowed: ${allowed.join(', ')}` });
     }
 
     const user = await User.findById(req.user.userId);
-    if (!user) { discardUpload(req); return res.status(404).json({ error: 'User not found' }); }
+    if (!user) return res.status(404).json({ error: 'User not found' });
 
     if (!user.shipperVerification) user.shipperVerification = {};
     if (!user.shipperVerification.documentsOnFile) user.shipperVerification.documentsOnFile = [];
 
     // Replace existing doc of same type
+    const oldFile = user.shipperVerification.documentsOnFile.find((d) => d.docType === docType)?.filename;
     user.shipperVerification.documentsOnFile = user.shipperVerification.documentsOnFile.filter(
       d => d.docType !== docType
     );
@@ -341,6 +349,7 @@ router.post('/shipper/documents', auth, docUpload.single('file'), async (req, re
     });
 
     await user.save();
+    removeOldDoc(oldFile);
     res.json({ message: 'Document uploaded', docType, filename: req.file.filename });
   } catch (err) {
     res.status(500).json({ error: 'Failed to upload document' });

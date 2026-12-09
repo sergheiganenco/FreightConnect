@@ -2,21 +2,21 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
-const puppeteer = require('puppeteer');
-const { uploadSingle, discardUpload } = require('../middlewares/evidenceUpload');
+const { param } = require('express-validator');
+const validate = require('../middlewares/validate');
+const { uploadSingle } = require('../middlewares/evidenceUpload');
 const auth = require('../middlewares/authMiddleware');
 const Load = require('../models/Load');
 const { pickupBlockers } = require('../services/evidenceService');
 const User = require('../models/User');
 const { generateBOL, generateRateConfirmation } = require('../utils/pdfGenerator');
 
-const escapeHtml = require('../utils/escapeHtml');
-
 const router = express.Router();
 
 const uploadsDir = path.join(__dirname, '../public/documents/uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
+const loadIdParam = [param('loadId').isMongoId().withMessage('Invalid load id')];
 const upload = { single: (field) => uploadSingle(uploadsDir, field, { prefix: 'doc', maxBytes: 25 * 1024 * 1024 }) };
 
 // Only load participants (shipper/carrier company) or an admin may read/generate a
@@ -114,70 +114,16 @@ router.post('/generate-bol', auth, async (req, res) => {
 });
 
 // ------------------------------
-// Generate Invoice PDF from HTML Template
-// ------------------------------
-// Fill the invoice template from a load. Every value is user-entered text, so it is HTML-escaped.
-function buildInvoiceHtml(load) {
-  let html = fs.readFileSync(path.join(__dirname, '../templates/invoiceTemplate.html'), 'utf-8');
-  const invoiceData = {
-    invoiceNumber: `INV-${Date.now()}`,
-    date: new Date().toLocaleDateString(),
-    carrierName: load.carrier || 'N/A',
-    shipperName: load.shipper || 'N/A',
-    description: `${load.origin} → ${load.destination}`,
-    rate: load.rate || 0,
-  };
-  for (const [key, value] of Object.entries(invoiceData)) {
-    html = html.split(`{{${key}}}`).join(escapeHtml(value));
-  }
-  return html;
-}
-
-// Render HTML to a PDF. The page may not run scripts or fetch anything but data:/about: URLs (no SSRF).
-async function renderPdf(html, outPath) {
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
-  try {
-    const page = await browser.newPage();
-    await page.setJavaScriptEnabled(false);
-    await page.setRequestInterception(true);
-    page.on('request', (r) => (/^(data|about):/.test(r.url()) ? r.continue() : r.abort()));
-    await page.setContent(html, { waitUntil: 'load' });
-    await page.pdf({ path: outPath, format: 'A4' });
-  } finally {
-    await browser.close();
-  }
-}
-
-async function invoicePdfFor(loadId, req, res) {
-  const load = await Load.findById(loadId);
-  if (!load) return res.status(404).json({ error: 'Load not found' });
-  if (!isLoadParticipant(load, req)) return res.status(403).json({ error: 'Forbidden' });
-  const invoiceFileName = `${load._id}-invoice.pdf`;
-  await renderPdf(buildInvoiceHtml(load), path.join(uploadsDir, invoiceFileName));
-  return res.json({ filePath: `/documents/uploads/${invoiceFileName}` });
-}
-
-router.get('/generate-invoice/:loadId', auth, async (req, res) => {
-  try {
-    return await invoicePdfFor(req.params.loadId, req, res);
-  } catch (err) {
-    console.error('Invoice generation error:', err);
-    return res.status(500).json({ error: 'Failed to generate invoice PDF' });
-  }
-});
-
-// ------------------------------
 // Upload POD (Proof of Delivery)
 // ------------------------------
-router.post('/upload-pod/:loadId', auth, upload.single('file'), async (req, res) => {
+router.post('/upload-pod/:loadId', auth, loadIdParam, validate, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
-    // Load.findById validates the id (CastError on junk) which blocks path traversal,
-    // and lets us enforce that only a participant can write this load's POD.
+    // The id is validated as an ObjectId (blocks path traversal); only a participant can write this load's POD.
     const load = await Load.findById(req.params.loadId);
-    if (!load) { discardUpload(req); return res.status(404).json({ error: 'Load not found' }); }
-    if (!isLoadParticipant(load, req)) { discardUpload(req); return res.status(403).json({ error: 'Forbidden' }); }
+    if (!load) { return res.status(404).json({ error: 'Load not found' }); }
+    if (!isLoadParticipant(load, req)) { return res.status(403).json({ error: 'Forbidden' }); }
 
     // Derive the filename from the validated ObjectId, preserving the real extension.
     const ext = path.extname(req.file.filename); // server-chosen from the allowlist
@@ -192,15 +138,6 @@ router.post('/upload-pod/:loadId', auth, upload.single('file'), async (req, res)
   } catch (err) {
     console.error('POD upload error:', err);
     res.status(500).json({ error: 'Failed to upload POD' });
-  }
-});
-
-router.post('/generate-invoice', auth, async (req, res) => {
-  try {
-    return await invoicePdfFor(req.body.loadId, req, res);
-  } catch (err) {
-    console.error('Invoice generation error:', err);
-    return res.status(500).json({ error: 'Failed to generate invoice PDF' });
   }
 });
 
@@ -327,11 +264,11 @@ router.post('/generate/:loadId/:type', auth, async (req, res) => {
 // ────────────────────────────────────────────────────────────────────────────
 // POST /api/documents/pod/:loadId — upload POD and save path to Load
 // ────────────────────────────────────────────────────────────────────────────
-router.post('/pod/:loadId', auth, upload.single('file'), async (req, res) => {
+router.post('/pod/:loadId', auth, loadIdParam, validate, upload.single('file'), async (req, res) => {
   try {
     const load = await Load.findById(req.params.loadId);
-    if (!load) { discardUpload(req); return res.status(404).json({ error: 'Load not found' }); }
-    if (!isLoadParticipant(load, req)) { discardUpload(req); return res.status(403).json({ error: 'Forbidden' }); }
+    if (!load) { return res.status(404).json({ error: 'Load not found' }); }
+    if (!isLoadParticipant(load, req)) { return res.status(403).json({ error: 'Forbidden' }); }
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
     // Preserve the real extension (photos are JP/PNG, not PDF).
@@ -446,4 +383,4 @@ router.post('/:loadId/pickup-signature', auth, async (req, res) => {
 });
 
 module.exports = router;
-module.exports.helpers = { parseSignatureDataUrl, regenerateBol, buildInvoiceHtml }; // shared with the receiver's delivery pass
+module.exports.helpers = { parseSignatureDataUrl, regenerateBol }; // shared with the receiver's delivery pass

@@ -16,7 +16,7 @@ const express = require('express');
 const router  = express.Router();
 const auth    = require('../middlewares/authMiddleware');
 const Expense = require('../models/Expense');
-const { uploadSingle, discardUpload } = require('../middlewares/evidenceUpload');
+const { uploadSingle } = require('../middlewares/evidenceUpload');
 const path    = require('path');
 const fs      = require('fs');
 
@@ -265,7 +265,7 @@ router.post('/:id/receipt', auth, carrierOnly, upload.single('receipt'), async (
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
     const expense = await Expense.findOne({ _id: req.params.id, carrier: req.user.userId });
-    if (!expense) { discardUpload(req); return res.status(404).json({ error: 'Expense not found' }); }
+    if (!expense) return res.status(404).json({ error: 'Expense not found' });
 
     expense.receiptUrl  = `/documents/receipts/${req.file.filename}`;
     expense.receiptName = req.file.originalname;
