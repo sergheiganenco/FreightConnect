@@ -71,6 +71,7 @@ export default function AdminDashboard() {
   else if (path.includes("/ledger")) currentSection = "ledger";
   else if (path.includes("/review-queue")) currentSection = "review-queue";
   else if (path.includes("/factoring")) currentSection = "factoring";
+  else if (path.includes("/chat")) currentSection = "chat";
   else if (path.includes("/profile")) currentSection = "profile";
 
   // Responsive drawer width

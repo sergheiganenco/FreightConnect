@@ -202,7 +202,7 @@ function App() {
           </Route>
 
           {/* Enhanced Admin Dashboard */}
-          <Route path="/dashboard/admin/*" element={<RoleRoute role="admin"><AdminDashboard /></RoleRoute>}>
+          <Route path="/dashboard/admin/*" element={<RoleRoute role="admin"><ChatProvider><AdminDashboard /></ChatProvider></RoleRoute>}>
             <Route index element={<Navigate to="overview" replace />} />
             <Route path="overview" element={<AdminOverview />} />
             <Route path="loads" element={<AdminLoads />} />
@@ -215,6 +215,7 @@ function App() {
             <Route path="ops-desk" element={<AdminOpsDesk />} />
             <Route path="factoring" element={<AdminFactoring />} />
             <Route path="claims" element={<AdminClaims />} />
+            <Route path="chat" element={<ChatPage />} />
             <Route path="profile" element={<AdminProfile />} />
           </Route>
 

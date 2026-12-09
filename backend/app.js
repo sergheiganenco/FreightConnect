@@ -312,9 +312,9 @@ io.on('connection', (socket) => {
   socket.on('joinChannel', async ({ channelId } = {}) => {
     try {
       if (typeof channelId !== 'string' || channelId.length > 200) return;
-      const channel = await require('./models/Channel').findOne({ channelId }).select('channelType participants').lean();
+      const channel = await require('./models/Channel').findOne({ channelId }).select('channelType channelId loadId participants').lean();
       const { canAccessChannel } = require('./services/loadThread');
-      if (canAccessChannel(channel, { userId: socket.userId, companyOwnerId: socket.companyOwnerId })) socket.join(channelId);
+      if (await canAccessChannel(channel, { userId: socket.userId })) socket.join(channelId);
     } catch (_) { /* not joined */ }
   });
 
@@ -578,6 +578,7 @@ server.listen(PORT, () => {
     require('./jobs/tenderMonitor').start();
     require('./jobs/nextLoadProposer').start();
     require('./jobs/claimDeadlineMonitor').start();
+    require('./jobs/unansweredChatMonitor').start();
     require('./jobs/unfundedLoadMonitor').start();
     require('./jobs/paymentSettlementMonitor').start();
     require('./jobs/contractAutoPost').start();

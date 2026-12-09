@@ -105,6 +105,7 @@ describe('dispute detail: who, when', () => {
     const shipper = await createTestUser({ role: 'shipper' });
     const load = await createTestLoad(shipper._id, {});
     const ch = `load_${load._id}`;
+    await require('../../models/Channel').create({ channelType: 'load_thread', channelId: ch, loadId: load._id, participants: [{ user: shipper._id, role: 'shipper' }] });
     const m = await Message.create({ channelType: 'load_thread', channelId: ch, sender: shipper._id, content: 'oops', readBy: [] });
     const chat = express(); chat.use(express.json()); chat.use('/api/chat', require('../../routes/chatRoutes'));
     expect((await request(chat).delete(`/api/chat/channels/${ch}/messages/${m._id}`).set({ Authorization: `Bearer ${generateToken(shipper)}` })).status).toBe(200);

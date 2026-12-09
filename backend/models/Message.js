@@ -48,6 +48,8 @@ const MessageSchema = new mongoose.Schema({
   }],
   edited: { type: Boolean, default: false },
   editedAt: Date,
+  // Earlier texts of an edited message (evidence). Never sent to chat clients: select:false, admin record only.
+  editHistory: { type: [{ _id: false, body: String, at: Date }], select: false },
   deleted: { type: Boolean, default: false },
   deletedAt: Date,
   deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

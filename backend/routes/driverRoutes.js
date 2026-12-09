@@ -284,9 +284,11 @@ router.put('/:driverId', auth, managerOnly, async (req, res) => {
       req.body.medicalCardExpiry = req.body.medicalExpiry;
     }
 
+    const touched = []; // logins whose chat access changes with a (un)link: disconnected after saving
     // Link (or unlink) this roster driver to one of the company's driver logins.
     if (req.body.loginUserId !== undefined) {
       const id = req.body.loginUserId;
+      touched.push(driver.loginUserId);
       if (id === null || id === '') {
         driver.loginUserId = null;
       } else {
@@ -298,10 +300,12 @@ router.put('/:driverId', auth, managerOnly, async (req, res) => {
         // is not on the roster twice.
         const previous = user.drivers.find((d) => d.driverId !== driver.driverId && d.loginUserId && String(d.loginUserId) === String(id));
         if (previous) {
+          touched.push(previous.loginUserId);
           previous.loginUserId = null;
           if (await isPlaceholder(user._id, previous)) user.drivers.pull(previous._id);
         }
         driver.loginUserId = id;
+        touched.push(id);
       }
     }
 
@@ -329,6 +333,7 @@ router.put('/:driverId', auth, managerOnly, async (req, res) => {
     }
 
     await user.save();
+    for (const id of touched.filter(Boolean)) await auth.revokeSessions(id, { disconnect: true });
     res.json(sanitizeDriver(driver));
   } catch (err) {
     console.error('[drivers PUT] failed:', err.message);
@@ -346,8 +351,10 @@ router.delete('/:driverId', auth, managerOnly, async (req, res) => {
     const idx = user.drivers.findIndex((d) => d.driverId === req.params.driverId);
     if (idx === -1) return res.status(404).json({ error: 'Driver not found' });
 
+    const loginId = await require('../services/driverLink').loginForDriver(user._id, user.drivers[idx]);
     user.drivers.splice(idx, 1);
     await user.save();
+    if (loginId) await auth.revokeSessions(loginId, { disconnect: true }); // live chat rooms are re-checked on reconnect
 
     res.json({ success: true });
   } catch (err) {

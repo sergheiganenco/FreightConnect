@@ -8,6 +8,7 @@ const auth = require("../../middlewares/authMiddleware");
 const validate = require("../../middlewares/validate");
 const { authLimiter } = require("../../middlewares/rateLimiter");
 const Company = require('../../models/Company');
+const { isReservedName } = require('../../utils/reservedNames');
 const companyNormalize = require('../../utils/companyNormalize');
 const crypto = require('crypto');
 const { siteUrl } = require('../../utils/siteUrl');
@@ -21,7 +22,7 @@ const router = express.Router();
 // 1) Signup Route
 
 const signupValidation = [
-  body("name").trim().notEmpty().withMessage("Name is required"),
+  body("name").trim().notEmpty().withMessage("Name is required").custom((v) => !isReservedName(v)).withMessage("That name is reserved"),
   body("email").isEmail().normalizeEmail().withMessage("Valid email is required"),
   body("password")
     .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")

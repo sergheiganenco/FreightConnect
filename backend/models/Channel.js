@@ -39,9 +39,12 @@ const ChannelSchema = new mongoose.Schema({
   lastMessageAt: Date,
   lastMessagePreview: String,
   archiveAfter: Date,
+  unansweredAlertFor: { type: mongoose.Schema.Types.ObjectId, default: null }, // last message already alerted as unanswered
 }, { timestamps: true });
 
 ChannelSchema.index({ 'participants.user': 1 });
+ChannelSchema.index({ channelType: 1, 'participants.user': 1 });
+ChannelSchema.index({ channelType: 1, lastMessageAt: 1 });
 ChannelSchema.index({ loadId: 1 });
 ChannelSchema.index({ status: 1, lastMessageAt: -1 });
 

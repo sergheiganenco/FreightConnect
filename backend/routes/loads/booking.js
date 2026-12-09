@@ -274,6 +274,14 @@ module.exports = (router, shared) => {
       load.assignedDriverName = driver.name;
       await load.save();
 
+      // The previous driver's login must stop receiving this load's chat live.
+      if (previousDriverId && previousDriverId !== driver.driverId) {
+        try {
+          const prevLogin = await require('../../services/driverLink').loginForDriver(companyId, (carrier.drivers || []).find(d => d.driverId === previousDriverId));
+          if (prevLogin) io.in(`user_${prevLogin}`).socketsLeave(require('../../services/loadThread').threadId(load._id));
+        } catch (_) { /* no socket server */ }
+      }
+
       // Tell the driver. Before this, the person who had to run the load was never told.
       if (previousDriverId !== driver.driverId) {
         try {

@@ -32,7 +32,7 @@ async function buildAdminLoadRecord(loadId) {
     DwellEvent.find({ load: load._id }).select('stopType facilityName arrivedAt departedAt').lean(),
     Message.find({ channelId: { $in: channelIds } })
       .sort({ createdAt: -1 }).limit(MESSAGE_CAP)
-      .select('channelId sender content messageType attachments.url attachments.filename attachments.mimeType createdAt deleted deletedAt')
+      .select('channelId sender content messageType attachments.url attachments.filename attachments.mimeType createdAt deleted deletedAt editedAt +editHistory')
       .populate('sender', 'name companyName role').lean(),
     Message.countDocuments({ channelId: { $in: channelIds } }),
   ]);
@@ -90,7 +90,7 @@ async function buildAdminLoadRecord(loadId) {
     pickupWindowHistory: wh.map((h) => ({ action: h.action, role: h.role || null, by: h.by ? person(h.by) : null, start: h.start || null, end: h.end || null, at: h.at })),
     timeline: ev,
     messages: msgs.reverse().map((m) => ({
-      at: m.createdAt, deleted: !!m.deleted, deletedAt: m.deletedAt || null, text: m.content, type: m.messageType, currentBooking: m.channelId === live,
+      at: m.createdAt, deleted: !!m.deleted, deletedAt: m.deletedAt || null, text: m.content, editedAt: m.editedAt || null, editHistory: (m.editHistory || []).map((h) => ({ text: h.body, at: h.at })), type: m.messageType, currentBooking: m.channelId === live,
       sender: m.sender ? { name: m.sender.name, companyName: m.sender.companyName || null, role: m.sender.role } : null,
       attachments: (m.attachments || []).map((a) => ({ url: isDocPath(a.url) ? a.url : null, filename: a.filename, mimeType: a.mimeType })),
     })),

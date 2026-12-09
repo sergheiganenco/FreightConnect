@@ -7,16 +7,44 @@
  */
 const Channel = require('../models/Channel');
 const Message = require('../models/Message');
+const User = require('../models/User');
 const { getIO } = require('../utils/socket');
 
 const threadId = (loadId) => `load_${loadId}`;
 const same = (a, b) => a != null && b != null && String(a) === String(b);
 
-/** May this caller read/join the channel? Participants; for a load thread also the sub-accounts of a participant company. */
-function canAccessChannel(channel, { userId, companyOwnerId } = {}) {
-  if (!channel) return false;
-  return (channel.participants || []).some((p) => same(p.user, userId)
-    || (channel.channelType === 'load_thread' && same(p.user, companyOwnerId)));
+/** Who the caller is inside their company: { company (owner id), isDriver, driverId (roster id of a driver login, else null) }, or null when inactive/unknown. */
+async function memberScope(userId) {
+  const u = await User.findById(userId).select('companyRole parentAccountId active').lean();
+  if (!u || u.active === false) return null;
+  const company = u.parentAccountId || u._id;
+  // A sub-account is a manager only when stored as a dispatcher; anything else (driver, missing role) gets least privilege.
+  const isDriver = !!u.parentAccountId && u.companyRole !== 'dispatcher';
+  let driverId = null;
+  if (isDriver) {
+    // Only the explicit roster link counts for chat (not the same-name fallback of driverLink.rosterDriverForLogin).
+    const owner = await User.findById(company).select('drivers').lean();
+    const me = ((owner && owner.drivers) || []).find((d) => d.loginUserId && same(d.loginUserId, userId));
+    driverId = me ? me.driverId : null;
+  }
+  return { company, isDriver, driverId };
+}
+
+/**
+ * May this caller read/join/post in the channel?
+ * Direct/community: participants only. Load thread: the owner and dispatchers of a participating company,
+ * and a driver only while the load is assigned to them (live thread only).
+ */
+async function canAccessChannel(channel, { userId } = {}) {
+  if (!channel || !userId) return false;
+  const inList = (id) => (channel.participants || []).some((p) => same(p.user, id));
+  if (channel.channelType !== 'load_thread') return inList(userId);
+  const me = await memberScope(userId);
+  if (!me || !inList(me.company)) return false;
+  if (!me.isDriver) return true;
+  const loadId = channel.loadId && channel.loadId._id ? channel.loadId._id : channel.loadId;
+  if (!me.driverId || !loadId || channel.channelId !== threadId(loadId)) return false;
+  return !!(await require('../models/Load').exists({ _id: loadId, acceptedBy: me.company, assignedDriverId: me.driverId }));
 }
 
 /** Set the live thread of a load aside (messages first, so nothing stays readable under the live id if a step fails). */
@@ -24,7 +52,8 @@ async function archiveLoadThread(loadId) {
   const from = threadId(loadId);
   const to = `${from}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   await Message.updateMany({ channelId: from }, { $set: { channelId: to } });
-  await Channel.updateOne({ channelId: from }, { $set: { channelId: to } });
+  // Locked: the old booking's parties keep the history but can no longer post.
+  await Channel.updateOne({ channelId: from }, { $set: { channelId: to, status: 'locked' } });
   // Anyone still sitting in the live socket room belonged to the old booking.
   try { const io = getIO(); if (io) io.in(from).socketsLeave(from); } catch (_) { /* no socket server (jobs/tests) */ }
 }
@@ -57,4 +86,4 @@ async function openLoadThread({ loadId, carrierId, shipperId, welcome, preview }
   return { channel, created: true };
 }
 
-module.exports = { openLoadThread, archiveLoadThread, canAccessChannel, threadId };
+module.exports = { openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId };

@@ -5,6 +5,7 @@ const { body } = require("express-validator");
 const User = require("../../models/User");
 const auth = require("../../middlewares/authMiddleware");
 const validate = require("../../middlewares/validate");
+const { isReservedName } = require('../../utils/reservedNames');
 
 const router = express.Router();
 
@@ -42,7 +43,7 @@ router.get('/team', auth, async (req, res) => {
 router.post('/team',
   auth,
   [
-    body('name').trim().notEmpty().withMessage('Name is required'),
+    body('name').trim().notEmpty().withMessage('Name is required').custom((v) => !isReservedName(v)).withMessage('That name is reserved'),
     body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
     body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
     body('companyRole').isIn(['dispatcher', 'driver']).withMessage('companyRole must be dispatcher or driver'),
@@ -102,14 +103,16 @@ router.patch('/team/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Team member not found' });
     }
 
+    if (isReservedName(req.body.name)) return res.status(400).json({ error: 'That name is reserved' });
     if (typeof req.body.name === 'string' && req.body.name.trim()) member.name = req.body.name.trim();
     if (typeof req.body.active === 'boolean') member.active = req.body.active;
-    if (['dispatcher', 'driver'].includes(req.body.companyRole)) member.companyRole = req.body.companyRole;
+    const roleChanged = ['dispatcher', 'driver'].includes(req.body.companyRole) && req.body.companyRole !== member.companyRole;
+    if (roleChanged) member.companyRole = req.body.companyRole;
     await member.save();
 
     // Make an active-status change take effect immediately (bypass the TTL cache),
     // so a deactivated member's existing token stops working right away.
-    await auth.revokeSessions(member._id, { disconnect: member.active === false });
+    await auth.revokeSessions(member._id, { disconnect: member.active === false || roleChanged });
 
     res.json({
       member: {

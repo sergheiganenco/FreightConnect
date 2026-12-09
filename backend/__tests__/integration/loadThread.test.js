@@ -49,15 +49,21 @@ describe('load thread', () => {
     await expect(archiveLoadThread(id())).resolves.toBeUndefined();
   });
 
-  test('access: participants, and company sub-accounts only for load threads', () => {
-    const company = id(), sub = id(), stranger = id();
-    const thread = { channelType: 'load_thread', participants: [{ user: company, role: 'carrier' }] };
-    const direct = { channelType: 'direct', participants: [{ user: company, role: 'carrier' }] };
-    expect(canAccessChannel(thread, { userId: company, companyOwnerId: company })).toBe(true);
-    expect(canAccessChannel(thread, { userId: sub, companyOwnerId: company })).toBe(true);
-    expect(canAccessChannel(direct, { userId: sub, companyOwnerId: company })).toBe(false);
-    expect(canAccessChannel(thread, { userId: stranger, companyOwnerId: stranger })).toBe(false);
-    expect(canAccessChannel(null, { userId: company })).toBe(false);
-    expect(canAccessChannel(thread, {})).toBe(false);
+  test('access: participants for direct chats; company owner/dispatcher for load threads; a driver only on an assigned load', async () => {
+    const User = require('../../models/User');
+    const company = await User.create({ name: 'Co', email: 'co@x.test', password: 'x', role: 'carrier' });
+    const disp = await User.create({ name: 'Di', email: 'di@x.test', password: 'x', role: 'carrier', companyRole: 'dispatcher', parentAccountId: company._id });
+    const drv = await User.create({ name: 'Dr', email: 'dr@x.test', password: 'x', role: 'carrier', companyRole: 'driver', parentAccountId: company._id });
+    const stranger = id();
+    const thread = { channelType: 'load_thread', channelId: 'load_x', participants: [{ user: company._id, role: 'carrier' }] };
+    const direct = { channelType: 'direct', participants: [{ user: company._id, role: 'carrier' }] };
+    expect(await canAccessChannel(thread, { userId: company._id })).toBe(true);
+    expect(await canAccessChannel(thread, { userId: disp._id })).toBe(true);
+    expect(await canAccessChannel(thread, { userId: drv._id })).toBe(false); // no assigned load
+    expect(await canAccessChannel(direct, { userId: disp._id })).toBe(false);
+    expect(await canAccessChannel(direct, { userId: company._id })).toBe(true);
+    expect(await canAccessChannel(thread, { userId: stranger })).toBe(false);
+    expect(await canAccessChannel(null, { userId: company._id })).toBe(false);
+    expect(await canAccessChannel(thread, {})).toBe(false);
   });
 });

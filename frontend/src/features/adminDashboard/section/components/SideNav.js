@@ -1,5 +1,5 @@
 import React from "react";
-import { List, ListItemButton, ListItemIcon, ListItemText } from "@mui/material";
+import { Badge, List, ListItemButton, ListItemIcon, ListItemText } from "@mui/material";
 import { surface, text as T } from '../../../../theme/tokens';
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import ListAltIcon from "@mui/icons-material/ListAlt";
@@ -12,6 +12,17 @@ import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import RequestQuoteIcon from "@mui/icons-material/RequestQuote";
 import GavelIcon from "@mui/icons-material/Gavel";
+import ChatIcon from "@mui/icons-material/Chat";
+import { useChatContext } from '../../../../components/chat/ChatProvider';
+
+function ChatNavItem() {
+  const unread = useChatContext()?.totalUnread || 0;
+  return (
+    <Badge badgeContent={unread || null} color="error" max={9}>
+      <ChatIcon />
+    </Badge>
+  );
+}
 
 const NAV = [
   { key: "overview",       icon: <DashboardIcon />,    label: "Overview" },
@@ -25,6 +36,7 @@ const NAV = [
   { key: "ledger",         icon: <AccountBalanceIcon />, label: "Ledger" },
   { key: "review-queue",   icon: <FactCheckIcon />,     label: "Review Queue" },
   { key: "factoring",      icon: <RequestQuoteIcon />,  label: "Factoring" },
+  { key: "chat",           icon: <ChatNavItem />,       label: "Messages" },
   { key: "profile",        icon: <AccountBoxIcon />,    label: "Profile" },
 ];
 

@@ -87,6 +87,16 @@ export default function AdminRecordSection({ loadId }) {
                     {m.sender ? `${m.sender.name} (${m.sender.role})` : 'System'}, {when(m.at)}{m.currentBooking ? '' : ' - earlier booking'}{m.deleted ? ` - Deleted by sender${m.deletedAt ? ` on ${when(m.deletedAt)}` : ''}` : ''}
                   </Typography>
                   <Typography variant="body2" sx={{ color: T.primary, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{m.text}</Typography>
+                  {(m.editHistory || []).length > 0 && (
+                    <>
+                      {!m.deleted && <Typography variant="caption" sx={{ color: T.muted }} display="block">Edited{m.editedAt ? ` ${when(m.editedAt)}` : ''}</Typography>}
+                      {m.editHistory.map((h, k) => (
+                        <Typography key={k} variant="caption" display="block" sx={{ color: T.muted, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
+                          Earlier: {h.text} ({when(h.at)})
+                        </Typography>
+                      ))}
+                    </>
+                  )}
                   {m.attachments.map((a, j) => (
                     <Typography key={j} variant="caption" display="block" sx={{ overflowWrap: 'anywhere' }}>
                       {a.url && a.url.startsWith('/documents/')

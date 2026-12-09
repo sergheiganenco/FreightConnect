@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import {
-  Box, Typography, TextField, InputAdornment, Chip, CircularProgress,
+  Box, Typography, TextField, InputAdornment, Chip, CircularProgress, Button,
 } from '@mui/material';
+import EditIcon from '@mui/icons-material/Edit';
 import SearchIcon from '@mui/icons-material/Search';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble';
 import GroupsIcon from '@mui/icons-material/Groups';
 import { useChatContext } from './ChatProvider';
+import NewMessageDialog from './NewMessageDialog';
 import { brand, surface, text as T, tint } from '../../theme/tokens';
 
 function timeAgo(dateStr) {
@@ -29,15 +31,32 @@ const TYPE_LABELS = {
 export default function ChatSidebar() {
   const { channels, activeChannelId, openChannel, loadingChannels } = useChatContext();
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all'); // all | unread | waiting
+  const [composing, setComposing] = useState(false);
+  const userId = localStorage.getItem('userId');
+  const myRole = localStorage.getItem('role');
+  const showFilters = channels.length > 8;
 
+  // Last message came from the other side. Load chats: the sender is a participant whose role differs from mine
+  // (an unlisted sender is a teammate who never joined, so counts as mine). Others: sender is not me.
+  const waiting = (ch) => {
+    const s = ch.lastMessageSender?._id;
+    if (!s || s === userId) return false;
+    if (ch.channelType !== 'load_thread') return true;
+    const p = ch.participants?.find((x) => x.user?._id === s);
+    return !!p && p.role !== myRole;
+  };
+
+  const q = showFilters ? search.trim().toLowerCase() : '';
   const filtered = channels.filter((ch) => {
-    if (!search.trim()) return true;
-    const preview = ch.lastMessagePreview || '';
-    const title = ch.loadId?.title || ch.communityInfo?.name || '';
-    return (
-      preview.toLowerCase().includes(search.toLowerCase()) ||
-      title.toLowerCase().includes(search.toLowerCase())
-    );
+    if (showFilters && filter === 'unread' && !(ch.unreadCount > 0)) return false;
+    if (showFilters && filter === 'waiting' && !waiting(ch)) return false;
+    if (!q) return true;
+    const hay = [
+      ch.lastMessagePreview, ch.loadId?.title, ch.communityInfo?.name, ch.loadId?.origin,
+      ch.loadId?.destination, ch.loadId?.assignedDriverName, ...(ch.participants || []).map((p) => p.user?.name),
+    ];
+    return hay.some((v) => v && String(v).toLowerCase().includes(q));
   });
 
   const grouped = { load_thread: [], direct: [], community: [] };
@@ -46,7 +65,6 @@ export default function ChatSidebar() {
   });
 
   const getChannelTitle = (ch) => {
-    const userId = localStorage.getItem('userId');
     if (ch.channelType === 'load_thread') return ch.loadId?.title || `Load ${ch.channelId}`;
     if (ch.channelType === 'direct') {
       const other = ch.participants?.find((p) => p.user?._id !== userId);
@@ -68,32 +86,43 @@ export default function ChatSidebar() {
     >
       {/* Header */}
       <Box sx={{ px: 2, pt: 2, pb: 1 }}>
-        <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>
-          Messages
-        </Typography>
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Search…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon sx={{ color: T.hint, fontSize: 18 }} />
-              </InputAdornment>
-            ),
-          }}
-          sx={{
-            '& .MuiOutlinedInput-root': {
-              borderRadius: 2,
-              background: surface.glassLight,
-              '& fieldset': { borderColor: surface.glassBadge },
-            },
-            '& .MuiInputBase-input': { color: T.primary, fontSize: '0.85rem' },
-          }}
-        />
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+          <Typography variant="h6" fontWeight={700}>Messages</Typography>
+          <Button size="small" startIcon={<EditIcon />} onClick={() => setComposing(true)}>New message</Button>
+        </Box>
+        {showFilters && (
+          <>
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="Search…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon sx={{ color: T.hint, fontSize: 18 }} />
+                </InputAdornment>
+              ),
+            }}
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                borderRadius: 2,
+                background: surface.glassLight,
+                '& fieldset': { borderColor: surface.glassBadge },
+              },
+              '& .MuiInputBase-input': { color: T.primary, fontSize: '0.85rem' },
+            }}
+          />
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+              {[['all', 'All'], ['unread', 'Unread'], ['waiting', 'Waiting for reply']].map(([k, l]) => (
+                <Chip key={k} label={l} size="small" clickable color={filter === k ? 'primary' : 'default'} onClick={() => setFilter(k)} />
+              ))}
+            </Box>
+          </>
+        )}
       </Box>
+      <NewMessageDialog open={composing} onClose={() => setComposing(false)} />
 
       {/* Channel list */}
       <Box sx={{ flex: 1, overflowY: 'auto', px: 1 }}>
@@ -167,6 +196,11 @@ export default function ChatSidebar() {
                         </Typography>
                       </Box>
                     </Box>
+                    {ch.channelType === 'load_thread' && ch.loadId && (
+                      <Typography variant="caption" noWrap sx={{ color: T.muted, display: 'block', mt: 0.25 }}>
+                        {ch.loadId.origin} → {ch.loadId.destination}{ch.loadId.assignedDriverName ? ` · ${ch.loadId.assignedDriverName}` : ''}
+                      </Typography>
+                    )}
                     {ch.lastMessagePreview && (
                       <Typography
                         variant="caption"

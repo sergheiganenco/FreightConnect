@@ -6,6 +6,7 @@ const User = require("../../models/User");
 const auth = require("../../middlewares/authMiddleware");
 const validate = require("../../middlewares/validate");
 const Company = require('../../models/Company');
+const { isReservedName } = require('../../utils/reservedNames');
 const companyNormalize = require('../../utils/companyNormalize');
 const { setFileCookie } = require('../../middlewares/fileAccess');
 
@@ -65,6 +66,10 @@ router.put('/me', auth, profileValidation, validate, async (req, res) => {
       if (await User.exists({ email, _id: { $ne: user._id } })) {
         return res.status(409).json({ error: 'A user already exists with this email' });
       }
+    }
+
+    if (name != null && name !== user.name && isReservedName(name) && user.role !== 'admin') {
+      return res.status(400).json({ error: 'That name is reserved' });
     }
 
     // A sub-account's name is set by its company owner (it identifies the driver on the roster): it cannot rename itself.
