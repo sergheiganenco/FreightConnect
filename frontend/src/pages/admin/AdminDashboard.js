@@ -61,7 +61,8 @@ export default function AdminDashboard() {
   // Section highlight logic
   const path = location.pathname;
   let currentSection = "overview";
-  if (path.includes("/loads")) currentSection = "loads";
+  if (path.includes("/ops-desk")) currentSection = "ops-desk";
+  else if (path.includes("/loads")) currentSection = "loads";
   else if (path.includes("/users")) currentSection = "users";
   else if (path.includes("/companies")) currentSection = "companies";
   else if (path.includes("/verifications")) currentSection = "verifications";
@@ -79,17 +80,7 @@ export default function AdminDashboard() {
 
   // Navigation and menu actions
   const handleNav = (key) => {
-    if (key === "overview") navigate("/dashboard/admin/overview");
-    else if (key === "loads") navigate("/dashboard/admin/loads");
-    else if (key === "users") navigate("/dashboard/admin/users");
-    else if (key === "companies") navigate("/dashboard/admin/companies");
-    else if (key === "verifications") navigate("/dashboard/admin/verifications");
-    else if (key === "exceptions") navigate("/dashboard/admin/exceptions");
-    else if (key === "claims") navigate("/dashboard/admin/claims");
-    else if (key === "ledger") navigate("/dashboard/admin/ledger");
-    else if (key === "review-queue") navigate("/dashboard/admin/review-queue");
-    else if (key === "factoring") navigate("/dashboard/admin/factoring");
-    else if (key === "profile") navigate("/dashboard/admin/profile");
+    navigate(`/dashboard/admin/${key}`); // every SideNav key is its route's path
     // Drawer closes via the location-change effect above on route change. Also
     // close when tapping the current section (no route change → effect won't fire).
     if (!mdUp && key === currentSection) setDrawerOpen(false);
