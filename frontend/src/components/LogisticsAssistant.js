@@ -5,10 +5,12 @@ import {
 } from '@mui/material';
 import MicIcon from '@mui/icons-material/Mic';
 import ChatIcon from '@mui/icons-material/Chat';
+import { useLocation } from 'react-router-dom';
 import api from '../services/api';
 import LoadDetailsModal from './LoadDetailsModal';
 
 const LogisticsAssistant = ({ onLoadAccepted }) => {
+  const { pathname } = useLocation();
   const [active, setActive] = useState(false);
   const [status, setStatus] = useState('awaiting-command');
   const [recommendedLoads, setRecommendedLoads] = useState([]);
@@ -143,6 +145,8 @@ const LogisticsAssistant = ({ onLoadAccepted }) => {
       resetTranscript();
     }
   }, [transcript, active, processUserCommand, resetTranscript, useText]);
+
+  if (pathname.endsWith('/chat')) return null; // the floating button would cover the chat Send button
 
   return (
     <Box sx={{ position: 'fixed', bottom: 20, right: 20, zIndex: 1000 }}>

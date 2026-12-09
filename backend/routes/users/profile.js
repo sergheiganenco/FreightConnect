@@ -72,6 +72,10 @@ router.put('/me', auth, profileValidation, validate, async (req, res) => {
       return res.status(400).json({ error: 'That name is reserved' });
     }
 
+    if (companyName && companyName !== user.companyName && isReservedName(companyName) && user.role !== 'admin') {
+      return res.status(400).json({ error: 'That company name is reserved' });
+    }
+
     // A sub-account's name is set by its company owner (it identifies the driver on the roster): it cannot rename itself.
     if (user.parentAccountId && name != null && name !== user.name) {
       return res.status(403).json({ error: 'Your name is managed by your company account owner.' });
@@ -181,7 +185,10 @@ router.put('/me/onboarding', auth, async (req, res) => {
     if (data && typeof data === 'object') {
       const info = data.companyInfo;
       if (info && typeof info === 'object') {
-        if (typeof info.name === 'string' && info.name.trim()) update.companyName = info.name.trim();
+        if (typeof info.name === 'string' && info.name.trim()) {
+          if (isReservedName(info.name) && req.user.role !== 'admin') return res.status(400).json({ error: 'That company name is reserved' });
+          update.companyName = info.name.trim();
+        }
         if (typeof info.dotNumber === 'string') update.dotNumber = info.dotNumber;
         if (typeof info.mcNumber === 'string') update.mcNumber = info.mcNumber;
       }

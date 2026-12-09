@@ -64,12 +64,10 @@ export default function ChatSidebar() {
     if (grouped[ch.channelType]) grouped[ch.channelType].push(ch);
   });
 
+  const otherOf = (ch) => ch.participants?.find((p) => p.user?._id !== userId)?.user;
   const getChannelTitle = (ch) => {
     if (ch.channelType === 'load_thread') return ch.loadId?.title || `Load ${ch.channelId}`;
-    if (ch.channelType === 'direct') {
-      const other = ch.participants?.find((p) => p.user?._id !== userId);
-      return other?.user?.name || 'Direct Message';
-    }
+    if (ch.channelType === 'direct') return otherOf(ch)?.name || 'Direct Message';
     return ch.communityInfo?.name || 'Community';
   };
 
@@ -176,6 +174,7 @@ export default function ChatSidebar() {
                         sx={{ flex: 1, color: hasUnread ? T.primary : T.strong }}
                       >
                         {getChannelTitle(ch)}
+                        {ch.channelType === 'direct' && otherOf(ch)?.support && <Chip label="Support" size="small" color="primary" sx={{ ml: 0.75, height: 16, fontSize: '0.6rem' }} />}
                       </Typography>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 1 }}>
                         {hasUnread && (
@@ -199,6 +198,11 @@ export default function ChatSidebar() {
                     {ch.channelType === 'load_thread' && ch.loadId && (
                       <Typography variant="caption" noWrap sx={{ color: T.muted, display: 'block', mt: 0.25 }}>
                         {ch.loadId.origin} → {ch.loadId.destination}{ch.loadId.assignedDriverName ? ` · ${ch.loadId.assignedDriverName}` : ''}
+                      </Typography>
+                    )}
+                    {myRole === 'admin' && ch.channelType === 'direct' && (
+                      <Typography variant="caption" noWrap sx={{ color: T.muted, display: 'block', mt: 0.25 }}>
+                        {[otherOf(ch)?.name, otherOf(ch)?.companyName, otherOf(ch)?.role].filter(Boolean).join(' · ')}
                       </Typography>
                     )}
                     {ch.lastMessagePreview && (

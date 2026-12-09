@@ -284,6 +284,8 @@ module.exports = (router, shared) => {
 
       // Tell the driver. Before this, the person who had to run the load was never told.
       if (previousDriverId !== driver.driverId) {
+        try { await require('../../services/loadThread').postThreadNotice(load._id, `${driver.name} is now the driver for this load.`); }
+        catch (e) { console.error('[assign-driver] chat notice failed (non-fatal):', e.message); }
         try {
           const loginId = await require('../../services/driverLink').loginForDriver(companyId, driver);
           if (loginId) {

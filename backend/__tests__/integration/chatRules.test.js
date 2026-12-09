@@ -19,6 +19,7 @@ app.use(express.json());
 app.use('/api/chat', require('../../routes/chatRoutes'));
 app.use('/api/users', require('../../routes/userRoutes'));
 app.use('/api/drivers', require('../../routes/driverRoutes'));
+app.use('/api/loads', require('../../routes/loadRoutes')({ to: () => ({ emit: () => {} }), in: () => ({ socketsLeave: () => {} }), emit: () => {} }));
 
 const tok = (u) => ({ Authorization: `Bearer ${jwt.sign({ userId: u._id, role: u.role, companyRole: u.companyRole, companyOwnerId: u.parentAccountId || u._id }, process.env.JWT_SECRET, { expiresIn: '1d' })}` });
 const get = (u, url) => request(app).get(`/api/chat${url}`).set(tok(u));
@@ -192,6 +193,12 @@ describe('R4 deleted and edited text', () => {
       const seen = JSON.stringify([(await get(u, `/channels/${id}/messages`)).body, (await get(u, '/channels')).body, (await get(u, `/channels/${id}`)).body]);
       expect(seen).not.toMatch(/4411|fixed text|editHistory/);
     }
+    // after a reload the deleted message is still there, as a bare placeholder
+    const ph = (await get(w.shipper, `/channels/${id}/messages`)).body.find((x) => x._id === secret._id);
+    expect(ph.deleted).toBe(true);
+    expect(ph.content).toBe('[Message deleted]');
+    expect(Object.keys(ph).sort()).toEqual(['_id', 'channelId', 'channelType', 'createdAt', 'deleted', 'deletedAt', 'content', 'messageType', 'sender', 'updatedAt'].sort());
+    expect((await get(w.shipper, '/channels')).body.find((c) => c.channelId === id).unreadCount).toBe(1); // only the welcome notice
     const m = (await buildAdminLoadRecord(w.load._id)).messages.find((x) => x.deleted);
     expect(m.editHistory.map((h) => h.text)).toEqual(['secret gate code 4411', 'fixed text']);
   });
@@ -355,5 +362,42 @@ describe('review fixes', () => {
     expect((await post(w.outsider, `/channels/${id}/read`, {})).status).toBe(403);
     await User.updateOne({ _id: w.A._id }, { $set: { active: false } });
     expect((await post(w.disp, '/channels', { channelType: 'direct', participantIds: [String(w.A._id)] })).status).toBe(404);
+  });
+});
+
+describe('R6 round-1 fixes', () => {
+  test('a locked chat cannot be edited or deleted; admin shows as Support', async () => {
+    const w = await world();
+    const id = w.channel.channelId;
+    const sent = (await post(w.disp, `/channels/${id}/messages`, { content: 'before drop' })).body;
+    await Channel.updateOne({ channelId: id }, { $set: { status: 'locked' } });
+    expect((await request(app).put(`/api/chat/channels/${id}/messages/${sent._id}`).set(tok(w.disp)).send({ content: 'sneaky' })).status).toBe(403);
+    expect((await request(app).delete(`/api/chat/channels/${id}/messages/${sent._id}`).set(tok(w.disp))).status).toBe(403);
+    expect((await Message.findById(sent._id).lean())).toMatchObject({ content: 'before drop', deleted: false });
+    expect((await request(app).put('/api/users/me').set(tok(w.outsider)).send({ companyName: 'FreightConnect Admin' })).status).toBe(400);
+    expect((await request(app).post('/api/users/signup').send({ name: 'Zed', email: 'z@example.com', password: 'Passw0rdX!', role: 'shipper', companyName: 'Freight Connect Team' })).status).toBe(400);
+  });
+
+  test('admin sender is marked support (server-set); admin inbox shows company, others do not', async () => {
+    const w = await world();
+    const admin = await createTestUser({ role: 'admin', name: 'Ada Admin' });
+    const dm = await post(w.disp, '/channels', { channelType: 'direct', participantIds: [String(admin._id)] });
+    await post(admin, `/channels/${dm.body.channelId}/messages`, { content: 'hello' });
+    const msgs = (await get(w.disp, `/channels/${dm.body.channelId}/messages`)).body;
+    expect(msgs[0].sender).toMatchObject({ name: 'FreightConnect Support', support: true });
+    const mine = (await get(w.disp, '/channels')).body.find((c) => c.channelId === dm.body.channelId);
+    expect(JSON.stringify(mine)).not.toMatch(/HaulCo|companyName/);
+    const adm = (await get(admin, '/channels')).body.find((c) => c.channelId === dm.body.channelId);
+    expect(adm.participants.find((p) => p.user.name === 'Dee Dispatch').user.companyName).toBe('HaulCo');
+  });
+
+  test('assigning a different driver posts a system notice into the thread', async () => {
+    const w = await world();
+    const id = w.channel.channelId;
+    const r = await request(app).put(`/api/loads/${w.load._id}/assign-driver`).set(tok(w.carrier)).send({ driverId: 'drv_b' });
+    expect(r.status).toBe(200);
+    const last = await Message.findOne({ channelId: id }).sort({ createdAt: -1 }).lean();
+    expect(last).toMatchObject({ messageType: 'system', content: 'Bob Driver is now the driver for this load.' });
+    expect((await post(w.disp, `/channels/${id}/messages`, { content: 'x', messageType: 'system' })).status).toBe(400);
   });
 });

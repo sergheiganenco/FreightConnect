@@ -86,4 +86,13 @@ async function openLoadThread({ loadId, carrierId, shipperId, welcome, preview }
   return { channel, created: true };
 }
 
-module.exports = { openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId };
+/** Post a server-written notice into a load's live thread (no thread, or a locked one: nothing). Users can never send 'system' messages. */
+async function postThreadNotice(loadId, content) {
+  const channelId = threadId(loadId);
+  if (!(await Channel.exists({ channelId, status: { $ne: 'locked' } }))) return null;
+  const msg = await Message.create({ channelType: 'load_thread', channelId, sender: null, content, messageType: 'system', readBy: [] });
+  try { const io = getIO(); if (io) io.to(channelId).emit('newMessage', msg.toObject()); } catch (_) { /* no socket server */ }
+  return msg;
+}
+
+module.exports = { postThreadNotice, openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId };

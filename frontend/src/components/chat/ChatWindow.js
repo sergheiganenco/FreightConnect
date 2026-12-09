@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Box, Typography, TextField, IconButton, CircularProgress, Divider,
+  Box, Typography, TextField, IconButton, CircularProgress, Divider, Chip,
 } from '@mui/material';
 import SendIcon from '@mui/icons-material/Send';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -64,17 +64,18 @@ export default function ChatWindow({ channelId }) {
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Typography sx={{ color: T.hint, textAlign: 'center', maxWidth: 420, px: 2 }}>
           {channels.length === 0
-            ? 'No conversations yet. A conversation starts automatically when a load is booked, so shipper and carrier can talk about that load.'
+            ? 'No conversations yet. A conversation starts automatically when a load is booked, so shipper and carrier can talk about that load. Use New message to reach someone on your team or FreightConnect Support.'
             : 'Select a conversation'}
         </Typography>
       </Box>
     );
   }
 
+  const other = channel.channelType === 'direct' ? channel.participants?.find((p) => p.user?._id !== userId)?.user : null;
   const title = channel.channelType === 'load_thread'
     ? `Load: ${channel.loadId?.title || channelId}`
     : channel.channelType === 'direct'
-    ? channel.participants?.find((p) => p.user?._id !== userId)?.user?.name || 'Direct Message'
+    ? other?.name || 'Direct Message'
     : channel.communityInfo?.name || 'Community';
 
   return (
@@ -86,7 +87,7 @@ export default function ChatWindow({ channelId }) {
         </IconButton>
         <Box sx={{ minWidth: 0 }}>
         <Typography variant="subtitle1" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
-          {title}
+          {title}{other?.support && <Chip label="Support" size="small" color="primary" sx={{ ml: 1, height: 18, fontSize: '0.65rem' }} />}
         </Typography>
         {channel.channelType === 'load_thread' && channel.loadId && (
           <Typography variant="caption" sx={{ color: T.muted }}>

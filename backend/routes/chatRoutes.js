@@ -28,13 +28,19 @@ async function refreshPreview(channelId) {
 }
 const SUPPORT_NAME = 'FreightConnect Support';
 // Non-admins never see an admin's real identity: every admin sender/participant shows as Support.
-const maskUser = (u) => (u && u.role === 'admin' ? { _id: u._id, name: SUPPORT_NAME, role: 'admin' } : u);
+// `support: true` is set here from the role, never from input; clients mark Support by it, not by the display name.
+const maskUser = (u) => (u && u.role === 'admin' ? { _id: u._id, name: SUPPORT_NAME, role: 'admin', support: true } : u);
 // Plain copy of a message with its sender masked (socket emits are always masked, whoever receives them).
 const maskedMessage = (m, viewerIsAdmin) => {
   const o = m.toObject ? m.toObject() : { ...m };
   if (!viewerIsAdmin) o.sender = maskUser(o.sender);
   return o;
 };
+// A deleted message is listed as a bare placeholder: nothing of what it held (text, files, place, history) is sent.
+const placeholder = (o) => ({
+  _id: o._id, channelId: o.channelId, channelType: o.channelType, sender: o.sender, messageType: o.messageType,
+  createdAt: o.createdAt, updatedAt: o.updatedAt, deleted: true, deletedAt: o.deletedAt, content: '[Message deleted]',
+});
 const oneString = (v) => typeof v === 'string';
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -123,7 +129,7 @@ router.get('/channels', auth, async (req, res) => {
     const channels = await Channel.find({ $or: or, status: { $ne: 'archived' } })
       .sort({ lastMessageAt: -1 })
       .populate('loadId', 'title origin destination status assignedDriverName')
-      .populate('participants.user', 'name role');
+      .populate('participants.user', req.user.role === 'admin' ? 'name role companyName' : 'name role'); // company names are for the admin inbox only
 
     const enriched = await Promise.all(
       channels.map(async (ch) => {
@@ -226,7 +232,7 @@ router.get('/channels/:channelId/messages', auth, pageRules, validate, async (re
     await joinIfMissing(channel, req.user);
 
     const { before, limit = 50 } = req.query;
-    const query = { channelId: req.params.channelId, deleted: false };
+    const query = { channelId: req.params.channelId };
     if (before) query.createdAt = { $lt: new Date(before) };
 
     const messages = await Message.find(query)
@@ -234,7 +240,8 @@ router.get('/channels/:channelId/messages', auth, pageRules, validate, async (re
       .limit(Math.min(Math.max(parseInt(limit), 1), 100))
       .populate('sender', 'name role');
 
-    res.json(messages.reverse().map((m) => maskedMessage(m, req.user.role === 'admin'))); // return oldest-first for display
+    // oldest-first for display
+    res.json(messages.reverse().map((m) => { const o = maskedMessage(m, req.user.role === 'admin'); return o.deleted ? placeholder(o) : o; }));
   } catch (err) {
     console.error('Get messages error:', err);
     res.status(500).json({ error: 'Failed to fetch messages' });
@@ -317,6 +324,7 @@ async function ownMessage(req, res, select = '') {
   const channel = await Channel.findOne({ channelId: req.params.channelId });
   if (!channel) { res.status(404).json({ error: 'Channel not found' }); return null; }
   if (!(await isParticipant(channel, req.user))) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (channel.status === 'locked' || channel.status === 'archived') { res.status(403).json({ error: 'This channel is locked' }); return null; }
   const message = await Message.findOne({ _id: req.params.messageId, channelId: channel.channelId, deleted: false }).select(select);
   if (!message) { res.status(404).json({ error: 'Message not found' }); return null; }
   if (message.sender?.toString() !== req.user.userId.toString()) { res.status(403).json({ error: 'Can only change your own messages' }); return null; }
@@ -372,7 +380,7 @@ router.delete('/channels/:channelId/messages/:messageId', auth, messageIdRule, v
     await refreshPreview(message.channelId);
 
     const io = getIO();
-    if (io) io.to(req.params.channelId).emit('messageDeleted', { messageId: message._id });
+    if (io) io.to(req.params.channelId).emit('messageDeleted', { messageId: message._id, channelId: message.channelId });
 
     res.json({ success: true });
   } catch (err) {

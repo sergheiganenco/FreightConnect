@@ -36,7 +36,8 @@ const signupValidation = [
     .if(body("role").isIn(["carrier", "shipper"]))
     .trim()
     .notEmpty()
-    .withMessage("Company name is required for carriers and shippers"),
+    .withMessage("Company name is required for carriers and shippers")
+    .custom((v) => !isReservedName(v)).withMessage("That company name is reserved"),
 ];
 
 router.post("/signup", authLimiter, signupValidation, validate, async (req, res) => {

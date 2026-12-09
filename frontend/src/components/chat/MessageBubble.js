@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Typography, Tooltip } from '@mui/material';
+import { Box, Typography, Tooltip, Chip } from '@mui/material';
 import { surface, text as T } from '../../theme/tokens';
 
 function formatTime(dateStr) {
@@ -40,6 +40,7 @@ export default function MessageBubble({ message, isOwn }) {
             sx={{ color: T.secondary, mb: 0.25, display: 'block', pl: 1 }}
           >
             {message.sender?.name || 'Unknown'}
+            {message.sender?.support && <Chip label="Support" size="small" color="primary" sx={{ ml: 0.75, height: 16, fontSize: '0.6rem' }} />}
           </Typography>
         )}
         <Tooltip title={formatTime(message.createdAt)} placement={isOwn ? 'left' : 'right'}>
