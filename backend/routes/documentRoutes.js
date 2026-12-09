@@ -186,7 +186,7 @@ router.post('/upload-pod/:loadId', auth, upload.single('file'), async (req, res)
     fs.renameSync(req.file.path, destPath);
 
     const podPath = `/documents/uploads/${newFileName}`;
-    await Load.findByIdAndUpdate(load._id, { 'documents.pod': podPath });
+    await Load.findByIdAndUpdate(load._id, { 'documents.pod': podPath, 'documents.podUploadedBy': req.user.userId, 'documents.podUploadedAt': new Date() });
 
     res.json({ filePath: podPath });
   } catch (err) {
@@ -341,7 +341,7 @@ router.post('/pod/:loadId', auth, upload.single('file'), async (req, res) => {
     fs.renameSync(req.file.path, destPath);
 
     const podPath = '/documents/uploads/' + newFileName;
-    const update = { 'documents.pod': podPath };
+    const update = { 'documents.pod': podPath, 'documents.podUploadedBy': req.user.userId, 'documents.podUploadedAt': new Date() };
     // Capture the consignee signer name if the driver collected one at the dock.
     await Load.findByIdAndUpdate(load._id, update);
     // Persist the delivery e-signature (mobile posts it as `signatureData`), embedded into the BOL as the consignee sig.

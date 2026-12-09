@@ -67,7 +67,7 @@ module.exports = (router, shared) => {
       // Fail closed: lenient (no consent needed) only when every agreed bound is known and the new window is not earlier.
       const lenient = Number.isFinite(as) && Number.isFinite(ae) && ns >= as && ne >= ae;
       if (booked && moved && !lenient) {
-        const w = await Load.updateOne(loadStateGuard(load), { $set: { pickupWindowChange: { proposedStart: new Date(ns), proposedEnd: new Date(ne), proposedAt: new Date(), proposedBy: req.user.userId, status: 'pending' } } });
+        const w = await Load.updateOne(loadStateGuard(load), { $set: { pickupWindowChange: { proposedStart: new Date(ns), proposedEnd: new Date(ne), proposedAt: new Date(), proposedBy: req.user.userId, status: 'pending' } }, $push: { pickupWindowHistory: { $each: [{ by: req.user.userId, role: req.user.role, action: 'proposed', start: new Date(ns), end: new Date(ne) }], $slice: -50 } } });
         if (!w.matchedCount) return res.status(409).json(WINDOW_CHANGED);
         await notifyUserSafe(load.acceptedBy, {
           type: 'pickup:window_change_proposed',
@@ -82,6 +82,7 @@ module.exports = (router, shared) => {
 
       const set = { 'pickupTimeWindow.start': new Date(ns), 'pickupTimeWindow.end': new Date(ne) };
       const upd = { $set: set };
+      if (moved) upd.$push = { pickupWindowHistory: { $each: [{ by: req.user.userId, role: req.user.role, action: 'changed', start: new Date(ns), end: new Date(ne) }], $slice: -50 } };
       if (booked) {
         set.bookedWindow = { start: new Date(ns), end: new Date(ne) };
         upd.$unset = { pickupWindowChange: 1 }; // a lenient change (or re-sending the agreed window) supersedes/withdraws a pending proposal

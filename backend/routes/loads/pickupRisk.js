@@ -76,11 +76,11 @@ module.exports = (router, shared) => {
       const now = new Date();
       // Re-validate at acceptance: a stale proposal, or one whose start is now past / inside the lead time, expires.
       if (accept && (now.getTime() - new Date(ch.proposedAt).getTime() > PROPOSAL_TTL_MS || new Date(ch.proposedStart).getTime() < now.getTime() + MIN_EDIT_LEAD_MS)) {
-        await Load.updateOne({ _id: load._id, 'pickupWindowChange.status': 'pending' }, { $set: { 'pickupWindowChange.status': 'expired', 'pickupWindowChange.respondedAt': now } });
+        await Load.updateOne({ _id: load._id, 'pickupWindowChange.status': 'pending' }, { $set: { 'pickupWindowChange.status': 'expired', 'pickupWindowChange.respondedAt': now }, $push: { pickupWindowHistory: { $each: [{ role: 'system', action: 'expired', start: ch.proposedStart, end: ch.proposedEnd }], $slice: -50 } } });
         return res.status(409).json({ error: 'This proposal has expired. Ask the shipper to send a new pickup time.' });
       }
       const set = { 'pickupWindowChange.status': accept ? 'accepted' : 'declined', 'pickupWindowChange.respondedAt': now, 'pickupWindowChange.respondedBy': req.user.userId };
-      const upd = { $set: set };
+      const upd = { $set: set, $push: { pickupWindowHistory: { $each: [{ by: req.user.userId, role: req.user.role, action: accept ? 'accepted' : 'declined', start: ch.proposedStart, end: ch.proposedEnd }], $slice: -50 } } };
       if (accept) {
         set['pickupTimeWindow.start'] = ch.proposedStart; set['pickupTimeWindow.end'] = ch.proposedEnd;
         set.bookedWindow = { start: ch.proposedStart, end: ch.proposedEnd };

@@ -49,6 +49,8 @@ const MessageSchema = new mongoose.Schema({
   edited: { type: Boolean, default: false },
   editedAt: Date,
   deleted: { type: Boolean, default: false },
+  deletedAt: Date,
+  deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
 MessageSchema.index({ channelId: 1, createdAt: -1 });

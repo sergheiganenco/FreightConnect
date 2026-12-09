@@ -162,6 +162,8 @@ const LoadSchema = new mongoose.Schema({
     bol:              { type: String, default: null }, // generated on delivery
     pod:              { type: String, default: null }, // uploaded by carrier
     podSignerName:    { type: String, default: null }, // consignee signer captured at delivery
+    podUploadedBy:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // who uploaded the POD (admin record only)
+    podUploadedAt:    { type: Date, default: null },
   },
 
   // ── E-signatures (base64 PNG data URLs) captured at pickup and delivery ─────
@@ -420,6 +422,15 @@ const LoadSchema = new mongoose.Schema({
     respondedAt:   Date,
     respondedBy:   { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
+  // Every proposal/answer of a pickup-window change, newest last, bounded to 50 (admin dispute record only).
+  pickupWindowHistory: [{
+    by:     { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    role:   String,
+    action: { type: String, enum: ['proposed', 'accepted', 'declined', 'expired', 'changed'] },
+    start:  Date,
+    end:    Date,
+    at:     { type: Date, default: Date.now },
+  }],
   // Per-booking random nonce bound into the tracker-link token, so a link dies when the load is re-booked.
   trackingNonce: { type: String, select: false },
   // Set by jobs/loadLocator when the geocoder answered 'not found' for a place: the load stays hidden and is not retried.

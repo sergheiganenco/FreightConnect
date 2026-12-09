@@ -47,9 +47,22 @@ export default function AdminRecordSection({ loadId }) {
                 <Typography key={i} variant="body2" sx={{ color: T.muted, overflowWrap: 'anywhere' }}>
                   {d.url && d.url.startsWith('/documents/') ? <Link href={origin() + d.url} target="_blank" rel="noopener">{d.type}</Link> : d.type}
                   {d.signerName ? ` signed by ${d.signerName}` : ''}{d.date ? `, ${when(d.date)}` : ''}
+                  {d.uploader && <Box component="span" display="block">Uploaded by {d.uploader.name} ({d.uploader.role}){d.date ? ` on ${when(d.date)}` : ''}</Box>}
+                  {!d.uploader && d.url && <Box component="span" display="block">{d.type === 'Proof of delivery' ? 'Uploader not recorded' : 'Created by the system'}</Box>}
                 </Typography>
               ))}
-              <Typography variant="caption" sx={{ color: T.muted }}>Who uploaded a file is not stored. Photos open in the photo section above.</Typography>
+              <Typography variant="caption" sx={{ color: T.muted }}>Photos open in the photo section above.</Typography>
+            </Stack>
+          )}
+
+          <Heading>Pickup window changes</Heading>
+          {!rec.pickupWindowHistory || rec.pickupWindowHistory.length === 0 ? <Empty>No pickup window changes recorded</Empty> : (
+            <Stack spacing={0.5}>
+              {rec.pickupWindowHistory.map((h, i) => (
+                <Typography key={i} variant="body2" sx={{ color: T.muted, overflowWrap: 'anywhere' }}>
+                  <Box component="span" sx={{ color: T.primary }}>{when(h.at)}</Box> {h.action} by {h.by ? `${h.by.name} (${h.by.role})` : (h.role || 'system')}{h.start ? `: ${when(h.start)}${h.end ? ` to ${when(h.end)}` : ''}` : ''}
+                </Typography>
+              ))}
             </Stack>
           )}
 
@@ -71,7 +84,7 @@ export default function AdminRecordSection({ loadId }) {
               {rec.messages.map((m, i) => (
                 <Box key={i} sx={{ minWidth: 0 }}>
                   <Typography variant="caption" sx={{ color: T.muted }}>
-                    {m.sender ? `${m.sender.name} (${m.sender.role})` : 'System'}, {when(m.at)}{m.currentBooking ? '' : ' - earlier booking'}{m.deleted ? ' - Deleted by sender' : ''}
+                    {m.sender ? `${m.sender.name} (${m.sender.role})` : 'System'}, {when(m.at)}{m.currentBooking ? '' : ' - earlier booking'}{m.deleted ? ` - Deleted by sender${m.deletedAt ? ` on ${when(m.deletedAt)}` : ''}` : ''}
                   </Typography>
                   <Typography variant="body2" sx={{ color: T.primary, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{m.text}</Typography>
                   {m.attachments.map((a, j) => (

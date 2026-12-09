@@ -253,6 +253,8 @@ router.delete('/channels/:channelId/messages/:messageId', auth, async (req, res)
     }
 
     message.deleted = true;
+    message.deletedAt = new Date();
+    message.deletedBy = req.user.userId;
     message.content = '[Message deleted]';
     await message.save();
 

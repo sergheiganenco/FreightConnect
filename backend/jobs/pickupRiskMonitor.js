@@ -226,7 +226,7 @@ async function runPickupRiskCheck(now = new Date()) {
   const stats = { checked: 0, notified: 0, atRisk: 0, lateCertain: 0, noShow: 0, errors: 0 };
   try {
     await Load.updateMany({ 'pickupWindowChange.status': 'pending', 'pickupWindowChange.proposedAt': { $lt: new Date(now.getTime() - PROPOSAL_TTL_MS) } },
-      { $set: { 'pickupWindowChange.status': 'expired' } }); // unanswered proposals lapse after 24h
+      { $set: { 'pickupWindowChange.status': 'expired' }, $push: { pickupWindowHistory: { $each: [{ role: 'system', action: 'expired' }], $slice: -50 } } }); // unanswered proposals lapse after 24h
     const range = { $gte: new Date(now.getTime() - DAY_MS), $lte: new Date(now.getTime() + LOOKAHEAD_MS) };
     const loads = await Load.find({
       status: 'accepted', acceptedBy: { $ne: null },

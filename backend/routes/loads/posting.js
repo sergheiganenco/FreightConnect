@@ -279,7 +279,7 @@ module.exports = (router, shared) => {
   router.put('/:id', auth, param('id').isMongoId(), validate, async (req, res) => {
     try {
       if (req.user.role !== 'shipper') return res.status(403).json({ error: 'Only shippers can edit loads.' });
-      const r = await updatePostedLoad({ loadId: req.params.id, shipperCompanyId: companyOf(req), fields: req.body, io });
+      const r = await updatePostedLoad({ loadId: req.params.id, shipperCompanyId: companyOf(req), fields: req.body, io, actor: req.user });
       if (!r.load) return res.status(r.status).json({ error: r.error, ...r.extra });
       const { load, ...flags } = r;
       res.json({ ...load.toObject(), needsLocation: flags.needsLocation || undefined, materialChange: flags.materialChange, voidedBids: flags.voidedBids });

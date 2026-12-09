@@ -27,6 +27,10 @@ function redact(node, me, isAdmin, depth) {
       if (sig && typeof sig === 'object' && 'dataUrl' in sig) { sig.signed = !!sig.dataUrl; delete sig.dataUrl; }
     }
   }
+  if (looksLikeLoad(node) && !isAdmin) { // admin dispute record only
+    delete node.pickupWindowHistory;
+    if (node.documents && typeof node.documents === 'object') delete node.documents.podUploadedBy;
+  }
   if (looksLikeLoad(node) && !isAdmin && !(me && (idOf(node.postedBy) === me || idOf(node.acceptedBy) === me))) {
     for (const f of SECRET_FIELDS) delete node[f];
     if (Array.isArray(node.stops)) for (const s of node.stops) if (s && typeof s === 'object') for (const f of STOP_SECRETS) delete s[f];

@@ -485,6 +485,15 @@ describe('pickup window changed after an alert; arrival bound to the booking', (
     expect(await notes(shipper._id, 'pickup:late')).toHaveLength(1);
   });
 
+  test('a proposal then its acceptance leave two history entries with the right actions and users', async () => {
+    await move(at(130), at(150)).expect(200);
+    await request(app).post(`/api/loads/${load._id}/pickup-window-response`).set(bearer(carrier)).send({ accept: true }).expect(200);
+    const h = (await Load.findById(load._id)).pickupWindowHistory;
+    expect(h.map((x) => x.action)).toEqual(['proposed', 'accepted']);
+    expect(h.map((x) => String(x.by))).toEqual([String(shipper._id), String(carrier._id)]);
+    expect(h.map((x) => x.role)).toEqual(['shipper', 'carrier']);
+  });
+
   test('re-saving the same window changes nothing and sends nothing', async () => {
     const w = (await Load.findById(load._id)).pickupTimeWindow;
     await move(w.start, w.end).expect(200);

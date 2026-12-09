@@ -426,7 +426,7 @@ const sameValue = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)
  * conditional write (a concurrent accept wins cleanly), and a material change bumps termsVersion and voids open bids.
  * Never throws for expected problems: returns { load, needsLocation, materialChange, voidedBids } or { status, error }.
  */
-async function updatePostedLoad({ loadId, shipperCompanyId, fields, io }) {
+async function updatePostedLoad({ loadId, shipperCompanyId, fields, io, actor }) {
   try {
     const blocked = await shipperPostingGate(shipperCompanyId, { requirePaymentMethod: false });
     if (blocked) return blocked;
@@ -541,6 +541,10 @@ async function updatePostedLoad({ loadId, shipperCompanyId, fields, io }) {
     if (materialChange) set.termsVersion = nextVersion;
     const upd = { $set: set };
     if (Object.keys(unset).length) upd.$unset = unset;
+    if (changed('pickupTimeWindow')) { // dispute record: who moved the window and to what
+      const w = set.pickupTimeWindow || {};
+      upd.$push = { pickupWindowHistory: { $each: [{ by: actor && actor.userId, role: actor && actor.role, action: 'changed', start: w.start, end: w.end }], $slice: -50 } };
+    }
     if (!Object.keys(set).length && !upd.$unset) return { load: cur, needsLocation: !locatedBefore, materialChange: false, voidedBids: 0 };
 
     // ONE conditional write: still ours, still open (a concurrent accept makes this match nothing) and still on the

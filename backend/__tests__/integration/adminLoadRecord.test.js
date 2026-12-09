@@ -4,6 +4,7 @@ const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const Message = require('../../models/Message');
+const Load = require('../../models/Load');
 const Channel = require('../../models/Channel');
 const Bid = require('../../models/Bid');
 const StatusHistory = require('../../models/StatusHistory');
@@ -73,4 +74,66 @@ test('admin reads documents, timeline and messages; others are refused; no secre
   for (let i = 0; i < 20 && !entry; i++) { entry = await AuditLog.findOne({ entity: 'load', action: 'READ', entityId: String(load._id) }); if (!entry) await new Promise((r) => setTimeout(r, 50)); }
   expect(entry).toBeTruthy();
   expect(String(entry.userId)).toBe(String(admin._id));
+});
+
+describe('dispute detail: who, when', () => {
+  const rec = async (load, admin) => (await request(app).get(`/api/admin/loads/${load._id}/record`).set({ Authorization: `Bearer ${generateToken(admin)}` })).body.data;
+
+  test('A: POD shows its uploader and time', async () => {
+    const admin = await createTestUser({ role: 'admin' });
+    const carrier = await createTestUser({ role: 'carrier' });
+    const shipper = await createTestUser({ role: 'shipper' });
+    const at = new Date('2026-01-02T03:04:05Z');
+    const load = await createTestLoad(shipper._id, { status: 'delivered', acceptedBy: carrier._id, documents: { pod: '/documents/uploads/x-pod.pdf', podUploadedBy: carrier._id, podUploadedAt: at } });
+    const pod = (await rec(load, admin)).documents.find((x) => x.type === 'Proof of delivery');
+    expect(pod.uploader).toMatchObject({ name: carrier.name, role: 'carrier' });
+    expect(new Date(pod.date).getTime()).toBe(at.getTime());
+  });
+
+  test('B: pickup window history is listed with names', async () => {
+    const admin = await createTestUser({ role: 'admin' });
+    const shipper = await createTestUser({ role: 'shipper' });
+    const start = new Date('2026-03-01T10:00:00Z');
+    const load = await createTestLoad(shipper._id, { pickupWindowHistory: [{ by: shipper._id, role: 'shipper', action: 'proposed', start, end: start }] });
+    const h = (await rec(load, admin)).pickupWindowHistory;
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ action: 'proposed', role: 'shipper', by: { name: shipper.name, role: 'shipper' } });
+  });
+
+  test('C: deleting a chat message stores when and by whom', async () => {
+    const admin = await createTestUser({ role: 'admin' });
+    const shipper = await createTestUser({ role: 'shipper' });
+    const load = await createTestLoad(shipper._id, {});
+    const ch = `load_${load._id}`;
+    const m = await Message.create({ channelType: 'load_thread', channelId: ch, sender: shipper._id, content: 'oops', readBy: [] });
+    const chat = express(); chat.use(express.json()); chat.use('/api/chat', require('../../routes/chatRoutes'));
+    expect((await request(chat).delete(`/api/chat/channels/${ch}/messages/${m._id}`).set({ Authorization: `Bearer ${generateToken(shipper)}` })).status).toBe(200);
+    const msg = (await rec(load, admin)).messages[0];
+    expect(msg.deleted).toBe(true);
+    expect(msg.deletedAt).toBeTruthy();
+  });
+
+  test('A (route): a real POD upload stores uploader and time; non-admins never see the new fields', async () => {
+    const admin = await createTestUser({ role: 'admin' });
+    const carrier = await createTestUser({ role: 'carrier' });
+    const shipper = await createTestUser({ role: 'shipper' });
+    const load = await createTestLoad(shipper._id, { status: 'in-transit', acceptedBy: carrier._id, pickupWindowHistory: [{ by: shipper._id, role: 'shipper', action: 'proposed' }] });
+    const docs = express(); docs.use(express.json()); docs.use('/api/documents', require('../../routes/documentRoutes'));
+    const up = await request(docs).post(`/api/documents/pod/${load._id}`).set({ Authorization: `Bearer ${generateToken(carrier)}` }).attach('file', Buffer.from('%PDF-1.4 x'), 'pod.pdf');
+    expect(up.status).toBe(200);
+    const saved = await Load.findById(load._id);
+    expect(String(saved.documents.podUploadedBy)).toBe(String(carrier._id));
+    expect(saved.documents.podUploadedAt).toBeTruthy();
+    const pod = (await rec(load, admin)).documents.find((x) => x.type === 'Proof of delivery');
+    expect(pod.uploader.name).toBe(carrier.name);
+    expect((await rec(load, admin)).pickupWindowHistory).toHaveLength(1);
+
+    const out = express(); out.use('/api', require('../../middlewares/redactLoadSecrets'));
+    const plain = saved.toObject();
+    out.get('/api/x', (req, res) => res.json(plain));
+    const body = (await request(out).get('/api/x')).body;
+    expect(body).not.toHaveProperty('pickupWindowHistory');
+    expect(body.documents).not.toHaveProperty('podUploadedBy');
+    expect(body.documents.podUploadedAt).toBeTruthy();
+  });
 });
