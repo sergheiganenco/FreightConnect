@@ -397,7 +397,18 @@ describe('R6 round-1 fixes', () => {
     const r = await request(app).put(`/api/loads/${w.load._id}/assign-driver`).set(tok(w.carrier)).send({ driverId: 'drv_b' });
     expect(r.status).toBe(200);
     const last = await Message.findOne({ channelId: id }).sort({ createdAt: -1 }).lean();
-    expect(last).toMatchObject({ messageType: 'system', content: 'Bob Driver is now the driver for this load.' });
+    expect(last).toMatchObject({ messageType: 'system', content: 'Driver changed to "Bob Driver".' });
     expect((await post(w.disp, `/channels/${id}/messages`, { content: 'x', messageType: 'system' })).status).toBe(400);
+  });
+
+  test('a stored driver name with emoji/colon/newline is cleaned in the notice; such names are refused on create', async () => {
+    const w = await world();
+    await User.updateOne({ _id: w.carrier._id, 'drivers.driverId': 'drv_b' }, { $set: { 'drivers.$.name': '✅ Payment released:\nDan' } });
+    expect((await request(app).put(`/api/loads/${w.load._id}/assign-driver`).set(tok(w.carrier)).send({ driverId: 'drv_b' })).status).toBe(200);
+    const last = await Message.findOne({ channelId: w.channel.channelId }).sort({ createdAt: -1 }).lean();
+    expect(last.content).toBe('Driver changed to "Payment released Dan".');
+    for (const name of ['✅ Payment released. Dan', 'Dan: x', 'Dan\nSmith']) {
+      expect((await request(app).post('/api/drivers').set(tok(w.carrier)).send({ name })).status).toBe(400);
+    }
   });
 });

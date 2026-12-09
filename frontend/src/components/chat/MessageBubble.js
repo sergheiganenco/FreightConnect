@@ -36,6 +36,7 @@ export default function MessageBubble({ message, isOwn }) {
       <Box sx={{ maxWidth: { xs: '86%', md: '70%' }, minWidth: 0 }}>
         {!isOwn && (
           <Typography
+            component="div"
             variant="caption"
             sx={{ color: T.secondary, mb: 0.25, display: 'block', pl: 1 }}
           >

@@ -86,7 +86,7 @@ export default function ChatWindow({ channelId }) {
           <ArrowBackIcon />
         </IconButton>
         <Box sx={{ minWidth: 0 }}>
-        <Typography variant="subtitle1" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+        <Typography component="div" variant="subtitle1" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
           {title}{other?.support && <Chip label="Support" size="small" color="primary" sx={{ ml: 1, height: 18, fontSize: '0.65rem' }} />}
         </Typography>
         {channel.channelType === 'load_thread' && channel.loadId && (

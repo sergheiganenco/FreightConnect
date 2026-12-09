@@ -168,6 +168,7 @@ export default function ChatSidebar() {
                   >
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Typography
+                        component="div"
                         variant="body2"
                         fontWeight={hasUnread ? 700 : 500}
                         noWrap

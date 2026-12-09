@@ -8,6 +8,7 @@ const User = require('../models/User');
 const Load = require('../models/Load');
 const Settlement = require('../models/Settlement');
 const { encrypt, maskField } = require('../utils/fieldCrypto');
+const { isReservedName, NAME_CHARS } = require('../utils/reservedNames');
 const { bulkImport } = require('../utils/bulkImport');
 
 const ALLOWED_ENDORSEMENTS = ['hazmat', 'tanker', 'doubles_triples', 'passenger', 'school_bus'];
@@ -73,12 +74,16 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
+const driverName = (chain) => chain.isString().trim().isLength({ min: 1, max: 80 }).withMessage('Driver name is required (1-80 characters)')
+  .bail().matches(NAME_CHARS).withMessage('Driver name may use letters, digits, spaces and . - apostrophes only')
+  .custom((v) => !isReservedName(v)).withMessage('That name is reserved');
+
 // ── POST /  — add a driver (owner/dispatcher only) ──────────────────────────
 router.post(
   '/',
   auth,
   managerOnly,
-  [body('name').trim().notEmpty().withMessage('Driver name is required')],
+  [driverName(body('name'))],
   validate,
   async (req, res) => {
     try {
@@ -159,7 +164,7 @@ router.post(
       const licenseNumber = r.get('licenseNumber', { max: 50 });
       return {
         driverId: r.get('driverId', { max: 50 }),
-        name: r.get('name', { required: true }),
+        name: (() => { const n = r.get('name', { required: true, max: 80 }); if (n && (!NAME_CHARS.test(n) || isReservedName(n))) err('name', 'Driver name has characters that are not allowed, or is reserved'); return n; })(),
         phone: r.get('phone', { max: 30 }),
         licenseNumber: licenseNumber ? encrypt(licenseNumber) : undefined, // PII, same as single-create
         licenseState,
@@ -270,7 +275,7 @@ router.get('/logins', auth, managerOnly, async (req, res) => {
   }
 });
 
-router.put('/:driverId', auth, managerOnly, async (req, res) => {
+router.put('/:driverId', auth, managerOnly, [driverName(body('name').optional())], validate, async (req, res) => {
   try {
     if (req.user.role !== 'carrier') return res.status(403).json({ error: 'Carriers only' });
     const user = await User.findById(req.user.companyOwnerId || req.user.userId);
