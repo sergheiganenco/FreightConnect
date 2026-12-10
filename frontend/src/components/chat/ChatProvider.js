@@ -88,12 +88,12 @@ export default function ChatProvider({ children }) {
   }, [token, fetchMessages]);
 
   // ── Send a message ─────────────────────────────────────────────
-  const sendMessage = useCallback(async (channelId, content, messageType = 'text') => {
+  const sendMessage = useCallback(async (channelId, content, messageType = 'text', teamOnly = false) => {
     if (!token || !content.trim()) return;
     try {
       const { data } = await axios.post(
         `${API_BASE}/chat/channels/${channelId}/messages`,
-        { content, messageType },
+        { content, messageType, ...(teamOnly ? { teamOnly: true } : {}) },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       // Optimistically already handled by socket; if socket fails, add here
@@ -144,8 +144,7 @@ export default function ChatProvider({ children }) {
           ch.channelId === channelId
             ? {
                 ...ch,
-                lastMessagePreview: message.content,
-                lastMessageAt: message.createdAt,
+                ...(message.teamOnlyFor ? {} : { lastMessagePreview: message.content, lastMessageAt: message.createdAt }),
                 unreadCount:
                   message.sender?._id === userId || channelId === activeChannelId
                     ? ch.unreadCount || 0

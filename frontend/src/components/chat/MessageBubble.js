@@ -9,6 +9,7 @@ function formatTime(dateStr) {
 }
 
 export default function MessageBubble({ message, isOwn }) {
+  const team = !!message.teamOnlyFor;
   const isSystem = message.messageType === 'system';
 
   if (isSystem) {
@@ -50,12 +51,13 @@ export default function MessageBubble({ message, isOwn }) {
               px: 2,
               py: 1,
               borderRadius: isOwn ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-              background: isOwn ? '#5b2bc4' : surface.glassBorder, // own messages: one calm brand purple, on the right
+              background: team ? 'rgba(237,167,0,0.22)' : isOwn ? '#5b2bc4' : surface.glassBorder, // own messages: one calm brand purple, on the right
               backdropFilter: 'blur(8px)',
-              border: `1px solid ${surface.glassBorder}`,
+              border: team ? '1px dashed #eda700' : `1px solid ${surface.glassBorder}`,
               overflowWrap: 'anywhere',
             }}
           >
+            {team && <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, fontSize: '0.65rem', color: '#eda700' }}>Team only</Typography>}
             <Typography variant="body2" sx={{ color: T.primary, lineHeight: 1.5 }}>
               {message.deleted ? (
                 <em style={{ opacity: 0.5 }}>[Message deleted]</em>

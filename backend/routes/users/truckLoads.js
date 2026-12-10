@@ -346,7 +346,6 @@ router.put('/fleet/:truckId/deliver', auth, async (req, res) => {
 
     // 7. Post system message to load thread and lock it after 7 days
     try {
-      const Message = require("../../models/Message");
       const channelId = `load_${load._id}`;
       const channel = await Channel.findOne({ channelId });
       if (channel) {
@@ -355,21 +354,6 @@ router.put('/fleet/:truckId/deliver', auth, async (req, res) => {
           { channelId },
           { archiveAfter, lastMessageAt: new Date(), lastMessagePreview: "Load delivered" }
         );
-        await Message.create({
-          channelType: "load_thread",
-          channelId,
-          sender: null,
-          content: `✓ Load delivered at ${new Date().toLocaleString()}. This chat will lock in 7 days.`,
-          messageType: "system",
-          readBy: [],
-        });
-        const io = getIO();
-        if (io) io.to(channelId).emit("newMessage", {
-          channelId,
-          content: `✓ Load delivered at ${new Date().toLocaleString()}.`,
-          messageType: "system",
-          createdAt: new Date(),
-        });
       }
     } catch (chatErr) {
       console.error("Failed to post delivery system message (non-fatal):", chatErr);

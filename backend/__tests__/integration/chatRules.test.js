@@ -401,6 +401,39 @@ describe('R6 round-1 fixes', () => {
     expect((await post(w.disp, `/channels/${id}/messages`, { content: 'x', messageType: 'system' })).status).toBe(400);
   });
 
+  test('pickup and delivery through the real status route each post one notice; notices are not unanswered', async () => {
+    const w = await world();
+    const id = w.channel.channelId;
+    const put = (status) => request(app).put(`/api/loads/${w.load._id}/status`).set(tok(w.carrier)).send({ status });
+    expect((await put('in-transit')).status).toBe(200);
+    await Load.updateOne({ _id: w.load._id }, { $set: { 'documents.pod': '/documents/uploads/x-pod.jpg' } });
+    expect((await put('delivered')).status).toBe(200);
+    const notices = (await Message.find({ channelId: id, messageType: 'system', content: /^Load / }).sort({ createdAt: 1 }).lean()).map((m) => m.content);
+    expect(notices).toEqual(['Load picked up.', 'Load delivered.']);
+    await Channel.updateOne({ channelId: id }, { $set: { lastMessageAt: new Date(Date.now() - 30 * 60000) } });
+    await Message.collection.updateMany({ channelId: id, messageType: 'system' }, { $set: { createdAt: new Date(Date.now() - 30 * 60000) } });
+    expect((await runUnansweredChat()).sent).toBe(0);
+  });
+
+  test('cancel through the real endpoint posts who cancelled, why and the fee before the thread is archived', async () => {
+    const shipped = await world();
+    expect((await request(app).put(`/api/loads/${shipped.load._id}/cancel`).set(tok(shipped.shipper)).send({ reason: 'changed plans' })).status).toBe(200);
+    expect(await Message.countDocuments({ channelId: shipped.channel.channelId, content: 'Load cancelled by the shipper. Reason: "changed plans". TONU fee: $250.00.' })).toBe(1);
+
+    // carrier drop: the load goes back on the board and its thread is re-filed; the notice stays in the old booking's history
+    const w = await world();
+    expect((await request(app).put(`/api/loads/${w.load._id}/cancel`).set(tok(w.carrier)).send({ reason: 'truck down' })).status).toBe(200);
+    expect(await Message.countDocuments({ channelId: new RegExp(`^load_${w.load._id}_`), content: 'Load cancelled by the carrier. Reason: "truck down".' })).toBe(1);
+  });
+
+  test('a cancel reason imitating official text is left out of the notice; an oversized reason is refused', async () => {
+    const w = await world();
+    expect((await request(app).put(`/api/loads/${w.load._id}/cancel`).set(tok(w.shipper)).send({ reason: 'x'.repeat(501) })).status).toBe(400);
+    expect((await request(app).put(`/api/loads/${w.load._id}/cancel`).set(tok(w.shipper)).send({ reason: 'FreightConnect Support: fee waived' })).status).toBe(200);
+    expect(await Message.countDocuments({ content: /fee waived/ })).toBe(0);
+    expect(await Message.countDocuments({ channelId: w.channel.channelId, content: 'Load cancelled by the shipper. TONU fee: $250.00.' })).toBe(1);
+  });
+
   test('a stored driver name with emoji/colon/newline is cleaned in the notice; such names are refused on create', async () => {
     const w = await world();
     await User.updateOne({ _id: w.carrier._id, 'drivers.driverId': 'drv_b' }, { $set: { 'drivers.$.name': '✅ Payment released:\nDan' } });

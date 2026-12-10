@@ -50,6 +50,8 @@ const MessageSchema = new mongoose.Schema({
   editedAt: Date,
   // Earlier texts of an edited message (evidence). Never sent to chat clients: select:false, admin record only.
   editHistory: { type: [{ _id: false, body: String, at: Date }], select: false },
+  // Team note: set server-side to the sender's company owner id; only that company (and admin record) ever sees it.
+  teamOnlyFor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   deleted: { type: Boolean, default: false },
   deletedAt: Date,
   deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

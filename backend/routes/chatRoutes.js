@@ -11,7 +11,9 @@ const validate = require('../middlewares/validate');
 const { getIO } = require('../utils/socket');
 
 // Helper — verify caller is a participant
-const { canAccessChannel, memberScope, threadId } = require('../services/loadThread');
+const { canAccessChannel, memberScope, threadId, emitToTeam } = require('../services/loadThread');
+// Team notes are visible to the sender's own company only (admins read them in the admin record, not here).
+const teamFilter = (user) => ({ $or: [{ teamOnlyFor: null }, { teamOnlyFor: user.companyOwnerId }] });
 const isParticipant = (channel, user) => canAccessChannel(channel, user);
 
 // A company member who opens or posts in a load chat joins its participant list with their real role
@@ -23,7 +25,7 @@ async function joinIfMissing(channel, user) {
 }
 // The channel preview must never show text that was edited away or deleted: rebuild it from the newest live message.
 async function refreshPreview(channelId) {
-  const last = await Message.findOne({ channelId, deleted: false, messageType: { $ne: 'system' } }).sort({ createdAt: -1 }).select('content').lean();
+  const last = await Message.findOne({ channelId, deleted: false, teamOnlyFor: null, messageType: { $ne: 'system' } }).sort({ createdAt: -1 }).select('content').lean();
   await Channel.updateOne({ channelId }, { $set: { lastMessagePreview: last ? last.content.substring(0, 80) : '' } });
 }
 const SUPPORT_NAME = 'FreightConnect Support';
@@ -139,8 +141,9 @@ router.get('/channels', auth, async (req, res) => {
             deleted: false,
             'readBy.user': { $ne: req.user.userId },
             sender: { $ne: req.user.userId },
+            ...teamFilter(req.user),
           }),
-          Message.findOne({ channelId: ch.channelId, deleted: false, messageType: { $ne: 'system' } })
+          Message.findOne({ channelId: ch.channelId, deleted: false, ...teamFilter(req.user), messageType: { $ne: 'system' } })
             .sort({ createdAt: -1 }).select('sender').populate('sender', 'name role').lean(),
         ]);
         const out = { ...ch.toObject(), unreadCount: unread, lastMessageSender: last && last.sender ? { _id: last.sender._id, name: last.sender.name, role: last.sender.role } : null };
@@ -232,7 +235,7 @@ router.get('/channels/:channelId/messages', auth, pageRules, validate, async (re
     await joinIfMissing(channel, req.user);
 
     const { before, limit = 50 } = req.query;
-    const query = { channelId: req.params.channelId };
+    const query = { channelId: req.params.channelId, ...teamFilter(req.user) };
     if (before) query.createdAt = { $lt: new Date(before) };
 
     const messages = await Message.find(query)
@@ -263,6 +266,7 @@ const contentRule = body('content').isString().trim().isLength({ min: 1, max: 20
 const sendRules = [
   contentRule,
   body('messageType').optional().isIn(['text', 'photo', 'location']).withMessage('Invalid message type'),
+  body('teamOnly').optional().isBoolean({ strict: true }).withMessage('teamOnly must be true or false'),
   body('location').optional().isObject().withMessage('Invalid location'),
   body('location.latitude').if(body('location').exists()).isFloat({ min: -90, max: 90 }).withMessage('Invalid latitude'),
   body('location.longitude').if(body('location').exists()).isFloat({ min: -180, max: 180 }).withMessage('Invalid longitude'),
@@ -280,7 +284,10 @@ router.post('/channels/:channelId/messages', auth, sendRules, attachmentRules, v
 
     await joinIfMissing(channel, req.user);
 
-    const { content, messageType, attachments, location } = req.body;
+    const { content, messageType, attachments, location, teamOnly } = req.body;
+    if (teamOnly && (channel.channelType !== 'load_thread' || req.user.role === 'admin')) {
+      return res.status(400).json({ error: 'Team notes are only for load chats' });
+    }
 
     const message = await Message.create({
       channelType: channel.channelType,
@@ -291,10 +298,11 @@ router.post('/channels/:channelId/messages', auth, sendRules, attachmentRules, v
       attachments: attachments || [],
       location: location || undefined,
       readBy: [{ user: req.user.userId }],
+      teamOnlyFor: teamOnly ? req.user.companyOwnerId : null,
     });
 
-    // Update channel metadata
-    await Channel.findOneAndUpdate(
+    // Update channel metadata (a team note changes nothing the other company sees)
+    if (!teamOnly) await Channel.findOneAndUpdate(
       { channelId: channel.channelId },
       {
         lastMessageAt: new Date(),
@@ -304,9 +312,10 @@ router.post('/channels/:channelId/messages', auth, sendRules, attachmentRules, v
 
     const populated = await message.populate('sender', 'name role');
 
-    // Broadcast to channel room
+    // Broadcast to channel room; a team note goes only to the sender's company members' personal rooms
     const io = getIO();
-    if (io) io.to(channel.channelId).emit('newMessage', maskedMessage(populated, false));
+    if (teamOnly) await emitToTeam(channel, req.user.companyOwnerId, 'newMessage', maskedMessage(populated, false));
+    else if (io) io.to(channel.channelId).emit('newMessage', maskedMessage(populated, false));
 
     res.status(201).json(maskedMessage(populated, req.user.role === 'admin'));
   } catch (err) {
@@ -325,8 +334,9 @@ async function ownMessage(req, res, select = '') {
   if (!channel) { res.status(404).json({ error: 'Channel not found' }); return null; }
   if (!(await isParticipant(channel, req.user))) { res.status(403).json({ error: 'Access denied' }); return null; }
   if (channel.status === 'locked' || channel.status === 'archived') { res.status(403).json({ error: 'This channel is locked' }); return null; }
-  const message = await Message.findOne({ _id: req.params.messageId, channelId: channel.channelId, deleted: false }).select(select);
+  const message = await Message.findOne({ _id: req.params.messageId, channelId: channel.channelId, deleted: false, ...teamFilter(req.user) }).select(select);
   if (!message) { res.status(404).json({ error: 'Message not found' }); return null; }
+  req.channel = channel;
   if (message.sender?.toString() !== req.user.userId.toString()) { res.status(403).json({ error: 'Can only change your own messages' }); return null; }
   return message;
 }
@@ -353,7 +363,8 @@ router.put('/channels/:channelId/messages/:messageId', auth, messageIdRule, cont
     const out = message.toObject();
     delete out.editHistory; // the earlier texts are for the admin record only
     const io = getIO();
-    if (io) io.to(req.params.channelId).emit('messageEdited', out);
+    if (message.teamOnlyFor) await emitToTeam(req.channel, message.teamOnlyFor, 'messageEdited', out);
+    else if (io) io.to(req.params.channelId).emit('messageEdited', out);
 
     res.json(out);
   } catch (err) {
@@ -380,7 +391,9 @@ router.delete('/channels/:channelId/messages/:messageId', auth, messageIdRule, v
     await refreshPreview(message.channelId);
 
     const io = getIO();
-    if (io) io.to(req.params.channelId).emit('messageDeleted', { messageId: message._id, channelId: message.channelId });
+    const gone = { messageId: message._id, channelId: message.channelId };
+    if (message.teamOnlyFor) await emitToTeam(req.channel, message.teamOnlyFor, 'messageDeleted', gone);
+    else if (io) io.to(req.params.channelId).emit('messageDeleted', gone);
 
     res.json({ success: true });
   } catch (err) {
@@ -406,6 +419,7 @@ router.post('/channels/:channelId/read', auth, async (req, res) => {
         channelId: req.params.channelId,
         'readBy.user': { $ne: req.user.userId },
         sender: { $ne: req.user.userId },
+        ...teamFilter(req.user),
       },
       { $addToSet: { readBy: { user: req.user.userId, readAt: new Date() } } }
     );

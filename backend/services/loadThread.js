@@ -47,6 +47,23 @@ async function canAccessChannel(channel, { userId } = {}) {
   return !!(await require('../models/Load').exists({ _id: loadId, acceptedBy: me.company, assignedDriverId: me.driverId }));
 }
 
+/** Emit only to the personal rooms of one company's members who can open the channel (team notes never go to the shared room). */
+async function emitToTeam(channel, companyId, event, payload) {
+  const io = getIO();
+  if (!io) return;
+  const team = await User.find({ active: { $ne: false }, $or: [{ _id: companyId }, { parentAccountId: companyId, companyRole: 'dispatcher' }] }).select('_id drivers').lean();
+  const ids = team.map((u) => String(u._id));
+  // The one driver login linked to this load's assigned driver, while that driver still belongs to this company.
+  const loadId = channel.loadId && channel.loadId._id ? channel.loadId._id : channel.loadId;
+  const owner = team.find((u) => same(u._id, companyId));
+  if (owner && loadId && channel.channelId === threadId(loadId)) {
+    const load = await require('../models/Load').findOne({ _id: loadId, acceptedBy: companyId }).select('assignedDriverId').lean();
+    const d = load && load.assignedDriverId && (owner.drivers || []).find((x) => x.driverId === load.assignedDriverId && x.loginUserId);
+    if (d && await User.exists({ _id: d.loginUserId, parentAccountId: companyId, active: { $ne: false } })) ids.push(String(d.loginUserId));
+  }
+  for (const id of ids) io.to(`user_${id}`).emit(event, payload);
+}
+
 /** Set the live thread of a load aside (messages first, so nothing stays readable under the live id if a step fails). */
 async function archiveLoadThread(loadId) {
   const from = threadId(loadId);
@@ -95,4 +112,4 @@ async function postThreadNotice(loadId, content) {
   return msg;
 }
 
-module.exports = { postThreadNotice, openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId };
+module.exports = { postThreadNotice, openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId, emitToTeam };

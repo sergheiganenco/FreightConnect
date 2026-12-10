@@ -4,6 +4,9 @@ const Load = require('../../models/Load');
 const { transitionLoadStatus } = require('../../services/loadStateMachine');
 const { notifyUserSafe } = require('../../utils/notifyUser');
 const { managerOnly: bookingRole } = require('../../middlewares/companyRoles');
+const { body } = require('express-validator');
+const validate = require('../../middlewares/validate');
+const { isReservedName } = require('../../utils/reservedNames');
 
 module.exports = (router, shared) => {
   const { releaseCardHold, reopenAfterCarrierDrop, cancelLoadCascade } = shared;
@@ -23,7 +26,7 @@ module.exports = (router, shared) => {
   //    - Trust score adjusted: carrier cancel = -5 points, shipper late cancel = warning
   // ========================================================================
 
-  router.put('/:id/cancel', auth, bookingRole, async (req, res) => {
+  router.put('/:id/cancel', auth, bookingRole, [body('reason').optional().isString().isLength({ max: 500 })], validate, async (req, res) => {
     try {
       const load = await Load.findById(req.params.id);
       if (!load) return res.status(404).json({ error: 'Load not found' });
@@ -55,8 +58,23 @@ module.exports = (router, shared) => {
         return res.status(409).json({ error: 'Load is already cancelled' });
       }
 
-      // Use state machine for atomic transition
+      // TONU: shipper cancels after a carrier accepted. Contract rate if any, else $250 (cents).
       const previousStatus = load.status;
+      const owesTonu = isShipper && previousStatus === 'accepted' && !!load.acceptedBy;
+      let tonuRate = 25000;
+      if (owesTonu && load.contractId) {
+        try {
+          const Contract = require('../../models/Contract');
+          const contract = await Contract.findById(load.contractId).select('pricing.accessorialRates.tonuCents');
+          if (contract?.pricing?.accessorialRates?.tonuCents) tonuRate = contract.pricing.accessorialRates.tonuCents;
+        } catch { /* use default */ }
+      }
+
+      // The one chat notice: who cancelled, why, the fee. Plain text, role words only, reason capped at 200.
+      const cleanReason = String(reason ?? '').replace(/[^\p{L}\p{N} .,'()?!-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200).trim();
+      const notice = `Load cancelled by the ${isShipper ? 'shipper' : 'carrier'}.${cleanReason && !isReservedName(cleanReason) ? ` Reason: "${cleanReason}".` : ''}${owesTonu ? ` TONU fee: $${(tonuRate / 100).toFixed(2)}.` : ''}`;
+
+      // Use state machine for atomic transition
       const result = await transitionLoadStatus(
         load._id,
         previousStatus,
@@ -68,7 +86,8 @@ module.exports = (router, shared) => {
           cancelledAt: new Date(),
         },
         userId,
-        `Cancelled by ${role}: ${reason || 'no reason'}`
+        `Cancelled by ${role}: ${reason || 'no reason'}`,
+        notice
       );
 
       if (!result.success) {
@@ -82,20 +101,8 @@ module.exports = (router, shared) => {
       await cancelLoadCascade(load._id);
 
       // ── TONU logic: shipper cancels after carrier already accepted ──
-      if (isShipper && previousStatus === 'accepted' && load.acceptedBy) {
-        // Carrier was committed — they get TONU fee
-        // Check contract for custom TONU rate, otherwise default $250
-        let tonuRate = 25000; // $250 in cents
-        if (load.contractId) {
-          try {
-            const Contract = require('../../models/Contract');
-            const contract = await Contract.findById(load.contractId)
-              .select('pricing.accessorialRates.tonuCents');
-            if (contract?.pricing?.accessorialRates?.tonuCents) {
-              tonuRate = contract.pricing.accessorialRates.tonuCents;
-            }
-          } catch { /* use default */ }
-        }
+      if (owesTonu) {
+        // Carrier was committed — they get the TONU fee (rate worked out before the transition)
         tonuFeeCents = tonuRate;
 
         // Write the fee onto the load as a charge (and collect it when ENABLE_TONU_COLLECTION is on). Never blocks the cancel.
@@ -176,19 +183,6 @@ module.exports = (router, shared) => {
         reason: reason || 'No reason provided',
       });
 
-      // System message in chat thread
-      try {
-        const Message = require('../../models/Message');
-        const channelId = `load_${load._id}`;
-        await Message.create({
-          channelType: 'load_thread',
-          channelId,
-          sender: null,
-          content: `⚠ Load cancelled by ${role}. Reason: ${reason || 'none given'}.${tonuFeeCents > 0 ? ` TONU fee: $${(tonuFeeCents / 100).toFixed(2)}.` : ''}`,
-          messageType: 'system',
-          readBy: [],
-        });
-      } catch { /* non-critical */ }
 
     } catch (err) {
       console.error('Error cancelling load:', err);

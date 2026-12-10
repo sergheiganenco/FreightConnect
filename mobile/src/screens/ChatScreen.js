@@ -169,6 +169,7 @@ export default function ChatScreen() {
                   {item.sender?.name || item.senderName || 'User'}
                 </Text>
               )}
+              {item.teamOnlyFor ? <Text style={styles.teamOnly}>Team only</Text> : null}
               <Text style={styles.msgText}>{item.content}</Text>
               <Text style={styles.msgTime}>
                 {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -248,6 +249,7 @@ const styles = StyleSheet.create({
   bubbleThem: { backgroundColor: COLORS.bgCard, alignSelf: 'flex-start', borderWidth: 1, borderColor: COLORS.border },
   senderName: { color: COLORS.indigo, fontSize: 11, fontWeight: '600', marginBottom: 2 },
   msgText: { color: '#fff', fontSize: 14, lineHeight: 20 },
+  teamOnly: { color: '#eda700', fontSize: 10, fontWeight: '700', marginBottom: 2 },
   msgTime: { color: 'rgba(255,255,255,0.5)', fontSize: 10, marginTop: 4, textAlign: 'right' },
   systemMsg: { alignSelf: 'center', marginBottom: 8 },
   systemMsgText: { color: COLORS.textMuted, fontSize: 12, fontStyle: 'italic' },

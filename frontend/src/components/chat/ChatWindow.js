@@ -8,6 +8,8 @@ import MessageBubble from './MessageBubble';
 import { useChatContext } from './ChatProvider';
 import { surface, text as T, gradient, semantic } from '../../theme/tokens';
 
+const QUICK_REPLIES = ['On my way', 'Arrived', 'Loading', 'Loaded', 'Running late', 'Delivered'];
+
 export default function ChatWindow({ channelId }) {
   const {
     channels, messages, typingUsers, sendMessage, emitTyping, fetchMessages, closeChannel,
@@ -15,6 +17,7 @@ export default function ChatWindow({ channelId }) {
 
   const userId = localStorage.getItem('userId');
   const [input, setInput] = useState('');
+  const [teamNote, setTeamNote] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const bottomRef = useRef(null);
   const containerRef = useRef(null);
@@ -43,8 +46,9 @@ export default function ChatWindow({ channelId }) {
   const handleSend = () => {
     const trimmed = input.trim();
     if (!trimmed || isLocked) return;
-    sendMessage(channelId, trimmed);
+    sendMessage(channelId, trimmed, 'text', teamNote);
     setInput('');
+    setTeamNote(false);
   };
 
   const handleKeyDown = (e) => {
@@ -56,7 +60,7 @@ export default function ChatWindow({ channelId }) {
 
   const handleInputChange = (e) => {
     setInput(e.target.value);
-    emitTyping(channelId);
+    if (!teamNote) emitTyping(channelId);
   };
 
   if (!channel) {
@@ -72,6 +76,8 @@ export default function ChatWindow({ channelId }) {
   }
 
   const other = channel.channelType === 'direct' ? channel.participants?.find((p) => p.user?._id !== userId)?.user : null;
+  const showQuickReplies = !teamNote && channel.channelType === 'load_thread' && !isLocked
+    && channel.status !== 'archived' && localStorage.getItem('role') === 'carrier';
   const title = channel.channelType === 'load_thread'
     ? `Load: ${channel.loadId?.title || channelId}`
     : channel.channelType === 'direct'
@@ -138,6 +144,36 @@ export default function ChatWindow({ channelId }) {
       </Box>
 
       <Divider sx={{ borderColor: surface.glassBorder }} />
+
+      {/* One-tap replies for drivers */}
+      {showQuickReplies && (
+        <Box sx={{ px: 2, pt: 1, display: 'flex', gap: 0.75, overflowX: 'auto', flexWrap: 'nowrap', flexShrink: 0 }}>
+          {QUICK_REPLIES.map((label) => (
+            <Chip
+              key={label}
+              label={label}
+              size="small"
+              variant="outlined"
+              onClick={() => sendMessage(channelId, label)}
+              sx={{ flexShrink: 0, color: T.primary, borderColor: surface.glassBorder }}
+            />
+          ))}
+        </Box>
+      )}
+
+      {channel.channelType === 'load_thread' && !isLocked && (
+        <Box sx={{ px: 2, pt: 1 }}>
+          <Chip
+            label="Team note (your company only)"
+            size="small"
+            clickable
+            variant={teamNote ? 'filled' : 'outlined'}
+            color={teamNote ? 'warning' : 'default'}
+            onClick={() => setTeamNote((v) => !v)}
+            sx={teamNote ? undefined : { color: T.primary, borderColor: surface.glassBorder }}
+          />
+        </Box>
+      )}
 
       {/* Input */}
       <Box sx={{ px: 2, py: 1.5, display: 'flex', gap: 1, alignItems: 'flex-end' }}>

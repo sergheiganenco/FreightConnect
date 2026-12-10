@@ -84,7 +84,7 @@ export default function AdminRecordSection({ loadId }) {
               {rec.messages.map((m, i) => (
                 <Box key={i} sx={{ minWidth: 0 }}>
                   <Typography variant="caption" sx={{ color: T.muted }}>
-                    {m.sender ? `${m.sender.name} (${m.sender.role})` : 'System'}, {when(m.at)}{m.currentBooking ? '' : ' - earlier booking'}{m.deleted ? ` - Deleted by sender${m.deletedAt ? ` on ${when(m.deletedAt)}` : ''}` : ''}
+                    {m.sender ? `${m.sender.name} (${m.sender.role})` : 'System'}, {when(m.at)}{m.teamOnly ? ' - TEAM NOTE (sender company only)' : ''}{m.currentBooking ? '' : ' - earlier booking'}{m.deleted ? ` - Deleted by sender${m.deletedAt ? ` on ${when(m.deletedAt)}` : ''}` : ''}
                   </Typography>
                   <Typography variant="body2" sx={{ color: T.primary, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{m.text}</Typography>
                   {(m.editHistory || []).length > 0 && (

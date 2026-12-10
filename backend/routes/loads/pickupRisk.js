@@ -149,7 +149,8 @@ module.exports = (router, shared) => {
 
       const t = await transitionLoadStatus(load._id, 'accepted', 'cancelled',
         { cancelledBy: userId, cancelledByRole: req.user.role, cancelReason: `released_to_standby:${reason}`, cancelledAt: new Date() },
-        userId, `Released by ${req.user.role} after ${label}`);
+        userId, `Released by ${req.user.role} after ${label}`,
+        `Load released to standby carriers by the shipper after ${label}.`);
       if (!t.success) return res.status(409).json({ error: t.error });
       await cancelLoadCascade(load._id);
       const escrowRefunded = await reopenAfterCarrierDrop(load, userId, `Released to standby carriers by ${req.user.role} after ${label}`, `released_to_standby:${reason}`);
@@ -170,10 +171,6 @@ module.exports = (router, shared) => {
         link: '/dashboard/carrier/my-loads',
         metadata: { loadId: String(load._id), reason },
       });
-      try {
-        await require('../../models/Message').create({ channelType: 'load_thread', channelId: `load_${load._id}`, sender: null, messageType: 'system', readBy: [],
-          content: `Load released to standby carriers by the shipper after ${label}.` });
-      } catch { /* non-critical */ }
       const standbyNotified = await require('../../services/standbyService').notifyStandby(load);
 
       res.json({ message: 'Load released and re-posted.', loadStatus: 'open', reason, standbyNotified, reviewFiled, escrowRefunded });

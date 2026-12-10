@@ -286,6 +286,8 @@ module.exports = (router, shared) => {
       if (previousDriverId !== driver.driverId) {
         try { await require('../../services/loadThread').postThreadNotice(load._id, `Driver changed to "${require('../../utils/reservedNames').cleanNameForNotice(driver.name)}".`); }
         catch (e) { console.error('[assign-driver] chat notice failed (non-fatal):', e.message); }
+        // Conversation lists show the driver's name: have both companies refetch (the existing refresh event).
+        try { for (const u of [load.postedBy, load.acceptedBy]) if (u) io.to(`user_${u}`).emit('chat:channelCreated', {}); } catch (_) { /* no socket server */ }
         try {
           const loginId = await require('../../services/driverLink').loginForDriver(companyId, driver);
           if (loginId) {

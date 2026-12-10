@@ -1,7 +1,7 @@
 /**
  * Unanswered load chat: when one side of a booking wrote and the other side has not answered within
  * WAIT_MS (and less than MAX_AGE_MS ago, on an accepted or in-transit load), the other side's owner and dispatchers are told once (Channel.unansweredAlertFor = that message).
- * System messages are neither messages nor replies.
+ * Team notes and system messages are neither messages nor replies.
  */
 const cron = require('node-cron');
 const Channel = require('../models/Channel');
@@ -23,7 +23,7 @@ async function runUnansweredChat(now = new Date()) {
 
   for (const ch of channels) {
     if (!ch.loadId || ch.channelId !== threadId(ch.loadId)) continue; // live booking only
-    const last = await Message.findOne({ channelId: ch.channelId, deleted: false, sender: { $ne: null }, messageType: { $ne: 'system' } })
+    const last = await Message.findOne({ channelId: ch.channelId, deleted: false, teamOnlyFor: null, sender: { $ne: null }, messageType: { $ne: 'system' } })
       .sort({ createdAt: -1 }).select('sender createdAt').lean();
     if (!last || last.createdAt > new Date(now - WAIT_MS) || last.createdAt < new Date(now - MAX_AGE_MS) || String(ch.unansweredAlertFor) === String(last._id)) continue;
 

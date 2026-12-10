@@ -45,13 +45,16 @@ function canTransition(currentStatus, newStatus) {
  * @param {string}          [reason]       - Optional reason for the transition
  * @returns {Promise<{success: boolean, load?: Document, error?: string}>}
  */
+const STATUS_NOTICE = { 'in-transit': 'Load picked up.', delivered: 'Load delivered.', cancelled: 'Load cancelled.' };
+
 async function transitionLoadStatus(
   loadId,
   expectedStatus,
   newStatus,
   updateFields = {},
   userId = null,
-  reason = null
+  reason = null,
+  notice = null // chat text that replaces the default status notice
 ) {
   // Validate the transition is legal before hitting the DB
   if (!canTransition(expectedStatus, newStatus)) {
@@ -88,6 +91,12 @@ async function transitionLoadStatus(
       await StatusHistory.record('load', loadId, expectedStatus, newStatus, userId, reason);
     } catch (historyErr) {
       console.error('[StatusHistory] Failed to record load transition (non-fatal):', historyErr.message);
+    }
+
+    // Announce it in the load's chat thread, now, before any caller archives/locks the thread. Never fails the transition.
+    if (notice || STATUS_NOTICE[newStatus]) {
+      try { await require('./loadThread').postThreadNotice(loadId, notice || STATUS_NOTICE[newStatus]); }
+      catch (noticeErr) { console.error('[loadStateMachine] chat notice failed (non-fatal):', noticeErr.message); }
     }
 
     return { success: true, load };
