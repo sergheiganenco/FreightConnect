@@ -66,6 +66,20 @@ export default function ChatProvider({ children }) {
     }
   }, [token]);
 
+  // Mark read on the server: only while the tab is visible, at most one POST per channel per 2 s (a trailing call catches the last message).
+  const readTimers = useRef({}); // channelId -> { pending }
+  const markRead = useCallback((channelId) => {
+    if (!token || document.visibilityState !== 'visible') return;
+    const t = readTimers.current[channelId];
+    if (t) { t.pending = true; return; }
+    const send = () => axios.post(`${API_BASE}/chat/channels/${channelId}/read`, {}, { headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    send();
+    const state = { pending: false };
+    readTimers.current[channelId] = state;
+    setTimeout(() => { delete readTimers.current[channelId]; if (state.pending && document.visibilityState === 'visible') markRead(channelId); }, 2000);
+  }, [token]);
+  const closeChannel = useCallback(() => setActiveChannelId(null), []); // phone layout back button; also when leaving the chat page
+
   // ── Open a channel ─────────────────────────────────────────────
   const openChannel = useCallback((channelId) => {
     setActiveChannelId(channelId);
@@ -73,11 +87,7 @@ export default function ChatProvider({ children }) {
     fetchMessages(channelId);
     // Mark as read
     if (token) {
-      axios.post(
-        `${API_BASE}/chat/channels/${channelId}/read`,
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      ).catch(() => {});
+      markRead(channelId);
       // Clear unread locally
       setChannels((prev) =>
         prev.map((ch) =>
@@ -85,7 +95,7 @@ export default function ChatProvider({ children }) {
         )
       );
     }
-  }, [token, fetchMessages]);
+  }, [token, fetchMessages, markRead]);
 
   // ── Send a message ─────────────────────────────────────────────
   const sendMessage = useCallback(async (channelId, content, messageType = 'text', teamOnly = false) => {
@@ -118,7 +128,7 @@ export default function ChatProvider({ children }) {
   }, []);
 
   // ── Total unread count (for nav badge) ────────────────────────
-  const totalUnread = channels.reduce((sum, ch) => sum + (ch.unreadCount || 0), 0);
+  const totalUnread = channels.reduce((sum, ch) => sum + (ch.countsForBadge === false ? 0 : ch.unreadCount || 0), 0);
 
   // ── Socket event listeners ─────────────────────────────────────
   useEffect(() => {
@@ -138,6 +148,10 @@ export default function ChatProvider({ children }) {
         if (alreadyExists) return prev;
         return { ...prev, [channelId]: [...existing, message] };
       });
+      // A message (a server notice too) landing in the conversation that is open is read at once, on the server as well
+      // as here, so a later list refresh cannot bring the badge back.
+      const open = channelId === activeChannelId && message.sender?._id !== userId;
+      if (open) markRead(channelId);
       // Update sidebar preview + unread
       setChannels((prev) =>
         prev.map((ch) =>
@@ -145,10 +159,7 @@ export default function ChatProvider({ children }) {
             ? {
                 ...ch,
                 ...(message.teamOnlyFor ? {} : { lastMessagePreview: message.content, lastMessageAt: message.createdAt }),
-                unreadCount:
-                  message.sender?._id === userId || channelId === activeChannelId
-                    ? ch.unreadCount || 0
-                    : (ch.unreadCount || 0) + 1,
+                unreadCount: open ? 0 : message.sender?._id === userId ? ch.unreadCount || 0 : (ch.unreadCount || 0) + 1,
               }
             : ch
         )
@@ -232,7 +243,7 @@ export default function ChatProvider({ children }) {
       s.off('bid:rejected');
       s.off('bid:countered');
     };
-  }, [token, userId, fetchChannels, activeChannelId]);
+  }, [token, userId, fetchChannels, activeChannelId, markRead]);
 
   const value = {
     channels,
@@ -242,7 +253,7 @@ export default function ChatProvider({ children }) {
     loadingChannels,
     totalUnread,
     openChannel,
-    closeChannel: () => setActiveChannelId(null), // phone layout: back to the conversation list
+    closeChannel,
     sendMessage,
     emitTyping,
     fetchChannels,

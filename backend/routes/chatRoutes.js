@@ -11,7 +11,8 @@ const validate = require('../middlewares/validate');
 const { getIO } = require('../utils/socket');
 
 // Helper — verify caller is a participant
-const { canAccessChannel, memberScope, threadId, emitToTeam } = require('../services/loadThread');
+const { canAccessChannel, memberScope, threadId, announceId, ensureAnnouncements, emitToTeam, alertIfDriverOffDuty } = require('../services/loadThread');
+const { notifyUserSafe } = require('../utils/notifyUser');
 // Team notes are visible to the sender's own company only (admins read them in the admin record, not here).
 const teamFilter = (user) => ({ $or: [{ teamOnlyFor: null }, { teamOnlyFor: user.companyOwnerId }] });
 const isParticipant = (channel, user) => canAccessChannel(channel, user);
@@ -120,7 +121,10 @@ router.get('/channels', auth, async (req, res) => {
     const me = await memberScope(req.user.userId);
     if (!me) return res.status(403).json({ error: 'Access denied' });
     // Direct/community: where I am a participant. Load chats: my company's (owner, dispatcher) or the loads assigned to me (driver).
-    const or = [{ channelType: { $ne: 'load_thread' }, 'participants.user': req.user.userId }];
+    // Announcements: my company's, when it has a team.
+    const or = [{ channelType: { $nin: ['load_thread', 'announcement'] }, 'participants.user': req.user.userId }];
+    const announce = await ensureAnnouncements(me.company);
+    if (announce) or.push({ channelId: announceId(me.company) });
     if (!me.isDriver) {
       or.push({ channelType: 'load_thread', 'participants.user': me.company });
     } else if (me.driverId) {
@@ -130,11 +134,23 @@ router.get('/channels', auth, async (req, res) => {
 
     const channels = await Channel.find({ $or: or, status: { $ne: 'archived' } })
       .sort({ lastMessageAt: -1 })
-      .populate('loadId', 'title origin destination status assignedDriverName')
+      .populate('loadId', 'title origin destination status assignedDriverName acceptedBy')
       .populate('participants.user', req.user.role === 'admin' ? 'name role companyName' : 'name role'); // company names are for the admin inbox only
+
+    // Manager of a company with a team: a load chat with a driver on it counts toward the TOTAL badge only if I wrote in it
+    // or an unanswered alert is pending. (Per-chat unreadCount is unchanged.)
+    const team = !!announce && !me.isDriver;
+    const posted = team ? new Set(await Message.distinct('channelId', { channelId: { $in: channels.map((c) => c.channelId) }, sender: req.user.userId })) : null;
+    const alertPending = async (ch) => {
+      if (!ch.unansweredAlertFor) return false;
+      const newest = await Message.findOne({ channelId: ch.channelId, deleted: false, teamOnlyFor: null, sender: { $ne: null }, messageType: { $ne: 'system' } }).sort({ createdAt: -1 }).select('_id sender').populate('sender', 'parentAccountId').lean();
+      // pending only while the newest message is the one alerted AND it came from the other side
+      return !!newest && String(newest._id) === String(ch.unansweredAlertFor) && String((newest.sender && newest.sender.parentAccountId) || (newest.sender && newest.sender._id)) !== String(me.company);
+    };
 
     const enriched = await Promise.all(
       channels.map(async (ch) => {
+        const countsForBadge = !(team && ch.channelType === 'load_thread' && ch.loadId && String(ch.loadId.acceptedBy) === String(me.company) && ch.loadId.assignedDriverName && !posted.has(ch.channelId)) || await alertPending(ch);
         const [unread, last] = await Promise.all([
           Message.countDocuments({
             channelId: ch.channelId,
@@ -146,7 +162,7 @@ router.get('/channels', auth, async (req, res) => {
           Message.findOne({ channelId: ch.channelId, deleted: false, ...teamFilter(req.user), messageType: { $ne: 'system' } })
             .sort({ createdAt: -1 }).select('sender').populate('sender', 'name role').lean(),
         ]);
-        const out = { ...ch.toObject(), unreadCount: unread, lastMessageSender: last && last.sender ? { _id: last.sender._id, name: last.sender.name, role: last.sender.role } : null };
+        const out = { ...ch.toObject(), unreadCount: unread, countsForBadge, lastMessageSender: last && last.sender ? { _id: last.sender._id, name: last.sender.name, role: last.sender.role } : null };
         if (req.user.role !== 'admin') {
           out.participants = out.participants.map((p) => ({ ...p, user: maskUser(p.user) }));
           out.lastMessageSender = maskUser(out.lastMessageSender);
@@ -159,6 +175,21 @@ router.get('/channels', auth, async (req, res) => {
   } catch (err) {
     console.error('List channels error:', err);
     res.status(500).json({ error: 'Failed to fetch channels' });
+  }
+});
+
+// ----------------------------------------
+// PUT /api/chat/duty — a driver login switches ITSELF on/off duty for chat (never someone else)
+// ----------------------------------------
+router.put('/duty', auth, [body('offDuty').isBoolean({ strict: true }).withMessage('offDuty must be true or false')], validate, async (req, res) => {
+  try {
+    const me = await memberScope(req.user.userId);
+    if (!me || !me.isDriver) return res.status(403).json({ error: 'Only driver logins can set this' });
+    await User.updateOne({ _id: req.user.userId }, { $set: { chatOffDuty: req.body.offDuty } });
+    res.json({ chatOffDuty: req.body.offDuty });
+  } catch (err) {
+    console.error('[duty] failed:', err.message);
+    res.status(500).json({ error: 'Failed to update duty status' });
   }
 });
 
@@ -273,10 +304,15 @@ const sendRules = [
 ];
 router.post('/channels/:channelId/messages', auth, sendRules, attachmentRules, validate, async (req, res) => {
   try {
-    const channel = await Channel.findOne({ channelId: req.params.channelId });
+    let channel = await Channel.findOne({ channelId: req.params.channelId });
+    if (!channel && req.params.channelId === announceId(req.user.companyOwnerId)) channel = await ensureAnnouncements(req.user.companyOwnerId); // first use
     if (!channel) return res.status(404).json({ error: 'Channel not found' });
     if (!(await isParticipant(channel, req.user))) {
       return res.status(403).json({ error: 'Access denied' });
+    }
+    // Announcements: only the owner and dispatchers post; drivers read.
+    if (channel.channelType === 'announcement' && (await memberScope(req.user.userId)).isDriver) {
+      return res.status(403).json({ error: 'Only dispatch can post here' });
     }
     if (channel.status === 'locked') {
       return res.status(403).json({ error: 'This channel is locked' });
@@ -317,6 +353,14 @@ router.post('/channels/:channelId/messages', auth, sendRules, attachmentRules, v
     if (teamOnly) await emitToTeam(channel, req.user.companyOwnerId, 'newMessage', maskedMessage(populated, false));
     else if (io) io.to(channel.channelId).emit('newMessage', maskedMessage(populated, false));
 
+    if (!teamOnly && channel.channelType === 'load_thread') await alertIfDriverOffDuty(channel, message, req.user.companyOwnerId);
+    if (channel.channelType === 'announcement') try {
+      // One query for the company's active members; everyone but the sender hears of it without having the chat open.
+      const members = await User.find({ active: { $ne: false }, _id: { $ne: req.user.userId }, $or: [{ _id: channel.companyId }, { parentAccountId: channel.companyId }] }).select('_id').lean();
+      const body = content.trim().substring(0, 120);
+      await Promise.all(members.map((m) => notifyUserSafe(String(m._id), { type: 'chat:announcement', title: `Announcement from ${populated.sender.name}`, body, link: `/dashboard/${req.user.role}`, metadata: { channelId: channel.channelId } })));
+    } catch (e) { console.error('[chat announcement notify] failed:', e.message); }
+
     res.status(201).json(maskedMessage(populated, req.user.role === 'admin'));
   } catch (err) {
     console.error('Send message error:', err);
@@ -333,6 +377,7 @@ async function ownMessage(req, res, select = '') {
   const channel = await Channel.findOne({ channelId: req.params.channelId });
   if (!channel) { res.status(404).json({ error: 'Channel not found' }); return null; }
   if (!(await isParticipant(channel, req.user))) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (channel.channelType === 'announcement' && (await memberScope(req.user.userId)).isDriver) { res.status(403).json({ error: 'Only dispatch can change announcements' }); return null; }
   if (channel.status === 'locked' || channel.status === 'archived') { res.status(403).json({ error: 'This channel is locked' }); return null; }
   const message = await Message.findOne({ _id: req.params.messageId, channelId: channel.channelId, deleted: false, ...teamFilter(req.user) }).select(select);
   if (!message) { res.status(404).json({ error: 'Message not found' }); return null; }
@@ -456,6 +501,7 @@ router.post('/channels/:channelId/mute', auth, async (req, res) => {
     const participant = channel.participants.find(
       (p) => p.user.toString() === req.user.userId.toString()
     );
+    if (!participant) return res.status(400).json({ error: 'This chat cannot be muted' });
     participant.muted = !participant.muted;
     await channel.save();
 

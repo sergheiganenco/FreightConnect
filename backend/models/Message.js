@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const MessageSchema = new mongoose.Schema({
   channelType: {
     type: String,
-    enum: ['load_thread', 'direct', 'community'],
+    enum: ['load_thread', 'direct', 'community', 'announcement'],
     required: true,
     index: true,
   },

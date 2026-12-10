@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Box, Typography, TextField, InputAdornment, Chip, CircularProgress, Button,
+  Box, Typography, TextField, InputAdornment, Chip, CircularProgress, Button, FormControlLabel, Switch,
 } from '@mui/material';
+import api from '../../services/api';
 import EditIcon from '@mui/icons-material/Edit';
 import SearchIcon from '@mui/icons-material/Search';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble';
 import GroupsIcon from '@mui/icons-material/Groups';
+import CampaignIcon from '@mui/icons-material/Campaign';
 import { useChatContext } from './ChatProvider';
 import NewMessageDialog from './NewMessageDialog';
 import { brand, surface, text as T, tint } from '../../theme/tokens';
@@ -23,6 +25,7 @@ function timeAgo(dateStr) {
 }
 
 const TYPE_LABELS = {
+  announcement: { label: 'Announcements', icon: <CampaignIcon sx={{ fontSize: 14 }} /> },
   load_thread: { label: 'Load Threads', icon: <LocalShippingIcon sx={{ fontSize: 14 }} /> },
   direct: { label: 'Direct Messages', icon: <ChatBubbleIcon sx={{ fontSize: 14 }} /> },
   community: { label: 'Communities', icon: <GroupsIcon sx={{ fontSize: 14 }} /> },
@@ -36,6 +39,18 @@ export default function ChatSidebar() {
   const userId = localStorage.getItem('userId');
   const myRole = localStorage.getItem('role');
   const showFilters = channels.length > 8;
+
+  // Driver logins only: "Off duty" tells dispatch at once when the other company writes. State comes from the profile.
+  const isDriver = localStorage.getItem('companyRole') === 'driver';
+  const [offDuty, setOffDuty] = useState(false);
+  useEffect(() => {
+    if (isDriver) api.get('/users/me').then(({ data }) => setOffDuty(!!data.chatOffDuty)).catch(() => {});
+  }, [isDriver]);
+  const toggleDuty = async (e) => {
+    const next = e.target.checked;
+    setOffDuty(next);
+    try { await api.put('/chat/duty', { offDuty: next }); } catch { setOffDuty(!next); }
+  };
 
   // Last message came from the other side. Load chats: the sender is a participant whose role differs from mine
   // (an unlisted sender is a teammate who never joined, so counts as mine). Others: sender is not me.
@@ -59,7 +74,7 @@ export default function ChatSidebar() {
     return hay.some((v) => v && String(v).toLowerCase().includes(q));
   });
 
-  const grouped = { load_thread: [], direct: [], community: [] };
+  const grouped = { announcement: [], load_thread: [], direct: [], community: [] };
   filtered.forEach((ch) => {
     if (grouped[ch.channelType]) grouped[ch.channelType].push(ch);
   });
@@ -68,6 +83,7 @@ export default function ChatSidebar() {
   const getChannelTitle = (ch) => {
     if (ch.channelType === 'load_thread') return ch.loadId?.title || `Load ${ch.channelId}`;
     if (ch.channelType === 'direct') return otherOf(ch)?.name || 'Direct Message';
+    if (ch.channelType === 'announcement') return 'Announcements';
     return ch.communityInfo?.name || 'Community';
   };
 
@@ -88,6 +104,9 @@ export default function ChatSidebar() {
           <Typography variant="h6" fontWeight={700}>Messages</Typography>
           <Button size="small" startIcon={<EditIcon />} onClick={() => setComposing(true)}>New message</Button>
         </Box>
+        {isDriver && (
+          <FormControlLabel sx={{ ml: 0, mb: 0.5 }} control={<Switch size="small" checked={offDuty} onChange={toggleDuty} />} label="Off duty" />
+        )}
         {showFilters && (
           <>
           <TextField

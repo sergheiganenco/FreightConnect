@@ -76,12 +76,15 @@ export default function ChatWindow({ channelId }) {
   }
 
   const other = channel.channelType === 'direct' ? channel.participants?.find((p) => p.user?._id !== userId)?.user : null;
+  const isAnnouncement = channel.channelType === 'announcement';
+  const readOnly = isAnnouncement && localStorage.getItem('companyRole') === 'driver';
   const showQuickReplies = !teamNote && channel.channelType === 'load_thread' && !isLocked
     && channel.status !== 'archived' && localStorage.getItem('role') === 'carrier';
   const title = channel.channelType === 'load_thread'
     ? `Load: ${channel.loadId?.title || channelId}`
     : channel.channelType === 'direct'
     ? other?.name || 'Direct Message'
+    : isAnnouncement ? 'Announcements'
     : channel.communityInfo?.name || 'Community';
 
   return (
@@ -176,6 +179,9 @@ export default function ChatWindow({ channelId }) {
       )}
 
       {/* Input */}
+      {readOnly ? (
+        <Typography variant="caption" sx={{ color: T.hint, px: 2, py: 1.5, textAlign: 'center' }}>Only dispatch can post here</Typography>
+      ) : (
       <Box sx={{ px: 2, py: 1.5, display: 'flex', gap: 1, alignItems: 'flex-end' }}>
         <TextField
           fullWidth
@@ -211,6 +217,7 @@ export default function ChatWindow({ channelId }) {
           <SendIcon fontSize="small" />
         </IconButton>
       </Box>
+      )}
     </Box>
   );
 }

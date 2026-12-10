@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Box } from '@mui/material';
 import ChatSidebar from './ChatSidebar';
 import ChatWindow from './ChatWindow';
 import { useChatContext } from './ChatProvider';
 
 export default function ChatPage() {
-  const { activeChannelId } = useChatContext();
+  const { activeChannelId, closeChannel } = useChatContext();
+  useEffect(() => closeChannel, [closeChannel]); // leaving the chat page closes the open conversation, so nothing is marked read behind the user's back
 
   return (
     <Box

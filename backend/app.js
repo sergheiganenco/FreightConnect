@@ -312,7 +312,7 @@ io.on('connection', (socket) => {
   socket.on('joinChannel', async ({ channelId } = {}) => {
     try {
       if (typeof channelId !== 'string' || channelId.length > 200) return;
-      const channel = await require('./models/Channel').findOne({ channelId }).select('channelType channelId loadId participants').lean();
+      const channel = await require('./models/Channel').findOne({ channelId }).select('channelType channelId loadId companyId participants').lean();
       const { canAccessChannel } = require('./services/loadThread');
       if (await canAccessChannel(channel, { userId: socket.userId })) socket.join(channelId);
     } catch (_) { /* not joined */ }

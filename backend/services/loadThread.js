@@ -11,6 +11,7 @@ const User = require('../models/User');
 const { getIO } = require('../utils/socket');
 
 const threadId = (loadId) => `load_${loadId}`;
+const announceId = (company) => `announce_${company}`;
 const same = (a, b) => a != null && b != null && String(a) === String(b);
 
 /** Who the caller is inside their company: { company (owner id), isDriver, driverId (roster id of a driver login, else null) }, or null when inactive/unknown. */
@@ -32,12 +33,16 @@ async function memberScope(userId) {
 
 /**
  * May this caller read/join/post in the channel?
- * Direct/community: participants only. Load thread: the owner and dispatchers of a participating company,
+ * Direct/community: participants only. Announcements: every active member of that company (no list). Load thread: the owner and dispatchers of a participating company,
  * and a driver only while the load is assigned to them (live thread only).
  */
 async function canAccessChannel(channel, { userId } = {}) {
   if (!channel || !userId) return false;
   const inList = (id) => (channel.participants || []).some((p) => same(p.user, id));
+  if (channel.channelType === 'announcement') {
+    const m = await memberScope(userId);
+    return !!m && same(m.company, channel.companyId);
+  }
   if (channel.channelType !== 'load_thread') return inList(userId);
   const me = await memberScope(userId);
   if (!me || !inList(me.company)) return false;
@@ -45,6 +50,23 @@ async function canAccessChannel(channel, { userId } = {}) {
   const loadId = channel.loadId && channel.loadId._id ? channel.loadId._id : channel.loadId;
   if (!me.driverId || !loadId || channel.channelId !== threadId(loadId)) return false;
   return !!(await require('../models/Load').exists({ _id: loadId, acceptedBy: me.company, assignedDriverId: me.driverId }));
+}
+
+/**
+ * The company's one Announcements channel (channelId is unique, so concurrent first uses end up with one), created on first use.
+ * Only a company that has team members gets one; returns null otherwise.
+ */
+async function ensureAnnouncements(company) {
+  const found = await Channel.findOne({ channelId: announceId(company) }); // read first: the common case writes nothing
+  if (found) return found;
+  if (!(await User.exists({ parentAccountId: company, active: { $ne: false } }))) return null;
+  const channelId = announceId(company);
+  try {
+    return await Channel.findOneAndUpdate({ channelId }, { $setOnInsert: { channelType: 'announcement', channelId, companyId: company, status: 'active', participants: [] } }, { upsert: true, new: true });
+  } catch (e) {
+    if (e.code !== 11000) throw e; // a parallel request created it first
+    return Channel.findOne({ channelId });
+  }
 }
 
 /** Emit only to the personal rooms of one company's members who can open the channel (team notes never go to the shared room). */
@@ -62,6 +84,39 @@ async function emitToTeam(channel, companyId, event, payload) {
     if (d && await User.exists({ _id: d.loginUserId, parentAccountId: companyId, active: { $ne: false } })) ids.push(String(d.loginUserId));
   }
   for (const id of ids) io.to(`user_${id}`).emit(event, payload);
+}
+
+/**
+ * A message from the shipper company landed in a load thread: if the assigned driver is off duty, tell the carrier's owner and
+ * dispatchers at once and mark the message as alerted (so the 15-minute job stays quiet and the thread counts toward their badge).
+ * Only for live public messages of the other company; callers skip team notes. Never throws.
+ */
+async function alertIfDriverOffDuty(channel, message, senderCompany) {
+  try {
+    const loadId = channel.loadId && channel.loadId._id ? channel.loadId._id : channel.loadId;
+    if (channel.channelType !== 'load_thread' || !loadId || channel.channelId !== threadId(loadId) || message.teamOnlyFor || !message.sender) return;
+    const load = await require('../models/Load').findById(loadId).select('origin destination status postedBy acceptedBy assignedDriverId').lean();
+    if (load && same(load.acceptedBy, senderCompany)) { await Channel.updateOne({ _id: channel._id }, { $set: { offDutyAlertAt: null } }); return; } // the carrier side replied: the next off-duty alert may fire
+    if (!load || !load.assignedDriverId || !same(load.postedBy, senderCompany) || !['accepted', 'in-transit'].includes(load.status)) return;
+    const owner = await User.findOne({ _id: load.acceptedBy, active: { $ne: false } }).select('drivers').lean();
+    const d = owner && (owner.drivers || []).find((x) => x.driverId === load.assignedDriverId && x.loginUserId);
+    if (!d || !(await User.exists({ _id: d.loginUserId, parentAccountId: owner._id, active: { $ne: false }, chatOffDuty: true }))) return;
+    // One off-duty alert per channel until the carrier side replies or 15 minutes pass (later messages fall back to the 15-minute job).
+    const now = new Date();
+    const won = await Channel.updateOne(
+      { _id: channel._id, unansweredAlertFor: { $ne: message._id }, $or: [{ offDutyAlertAt: null }, { offDutyAlertAt: { $lt: new Date(now - 15 * 60000) } }] },
+      { $set: { unansweredAlertFor: message._id, offDutyAlertAt: now } });
+    if (!won.modifiedCount) return;
+    const managers = await User.find({ active: { $ne: false }, $or: [{ _id: owner._id }, { parentAccountId: owner._id, companyRole: 'dispatcher' }] }).select('_id').lean();
+    const { notifyUserSafe } = require('../utils/notifyUser');
+    for (const m of managers) {
+      await notifyUserSafe(String(m._id), {
+        type: 'chat:driver_off_duty', title: 'Driver is off duty',
+        body: `Driver is off duty. New message on load ${load.origin} → ${load.destination}.`,
+        link: '/dashboard/carrier/my-loads', metadata: { loadId, channelId: channel.channelId, priority: 'high' },
+      });
+    }
+  } catch (e) { console.error('[offDutyAlert] failed:', e.message); }
 }
 
 /** Set the live thread of a load aside (messages first, so nothing stays readable under the live id if a step fails). */
@@ -112,4 +167,4 @@ async function postThreadNotice(loadId, content) {
   return msg;
 }
 
-module.exports = { postThreadNotice, openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId, emitToTeam };
+module.exports = { postThreadNotice, openLoadThread, archiveLoadThread, canAccessChannel, memberScope, threadId, announceId, ensureAnnouncements, emitToTeam, alertIfDriverOffDuty };

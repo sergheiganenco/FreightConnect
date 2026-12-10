@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const ChannelSchema = new mongoose.Schema({
   channelType: {
     type: String,
-    enum: ['load_thread', 'direct', 'community'],
+    enum: ['load_thread', 'direct', 'community', 'announcement'],
     required: true,
     index: true,
   },
@@ -23,6 +23,7 @@ const ChannelSchema = new mongoose.Schema({
     ref: 'Load',
     default: null,
   },
+  companyId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // announcement channel: the company (owner id) it belongs to; its members are the company, not a list
   communityInfo: {
     name: String,
     description: String,
@@ -40,6 +41,7 @@ const ChannelSchema = new mongoose.Schema({
   lastMessagePreview: String,
   archiveAfter: Date,
   unansweredAlertFor: { type: mongoose.Schema.Types.ObjectId, default: null }, // last message already alerted as unanswered
+  offDutyAlertAt: { type: Date, default: null }, // last immediate off-duty alert (one per channel until a reply or 15 min)
 }, { timestamps: true });
 
 ChannelSchema.index({ 'participants.user': 1 });

@@ -63,6 +63,7 @@ const UserSchema = new mongoose.Schema({
   // sub-account's parentAccountId points at its owner; owners have it null.
   companyRole: { type: String, enum: ['owner', 'dispatcher', 'driver'], default: 'owner' },
   parentAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+  chatOffDuty: { type: Boolean, default: false }, // driver login: off duty for chat, so dispatch is told at once of messages from the other company
   // Hours of service (carrier company owner): which weekly limit the company runs under and the
   // home terminal time zone that decides where a log day starts.
   hosSettings: {
