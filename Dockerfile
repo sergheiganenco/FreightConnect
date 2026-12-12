@@ -8,7 +8,7 @@ FROM node:20-alpine AS frontend-build
 WORKDIR /app/frontend
 
 # Install dependencies first (layer cache)
-COPY frontend/package.json frontend/package-lock.json* ./
+COPY frontend/package.json frontend/package-lock.json* frontend/.npmrc ./
 RUN npm ci --no-audit --no-fund
 
 # Copy source and build
